@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, Copy, Check, Bell, Quote } from 'lucide-react';
 import { getDailyHadits } from '../data/haditsKisah';
 import { IslamicStarPattern } from './IslamicOrnaments';
-import { sendPrayerNotification } from '../utils/notificationService';
+import { sendHaditsNotification, requestNotificationPermission } from '../utils/notificationService';
 import { audioEngine } from '../utils/audioEngine';
 
 interface DailyHaditsCardProps {
@@ -21,13 +21,18 @@ export const DailyHaditsCard: React.FC<DailyHaditsCardProps> = ({ currentDate = 
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSendNotification = () => {
-    sendPrayerNotification(
-      'Motivasi Hari Ini',
+  const handleSendNotification = async () => {
+    await requestNotificationPermission();
+    await sendHaditsNotification(
       hadits.title,
-      hadits.matanIndo.slice(0, 100) + '...'
+      hadits.matanIndo.slice(0, 110) + '...',
+      hadits.source,
+      { withSound: true, withVibration: true, lockScreen: true }
     );
-    audioEngine.triggerVibration([50, 40, 80]);
+    audioEngine.playSound('soft_chime', undefined, {
+      metadata: { title: hadits.title, subtitle: hadits.source },
+      vibrate: true,
+    });
     setNotified(true);
     setTimeout(() => setNotified(false), 3000);
   };
@@ -44,9 +49,9 @@ export const DailyHaditsCard: React.FC<DailyHaditsCardProps> = ({ currentDate = 
           </div>
           <div>
             <span className="text-[9px] font-bold uppercase tracking-wider text-amber-300 leading-none block">
-              Mutiara Hadits
+              Hadits Hari Ini • Berganti Setiap Hari
             </span>
-            <h4 className="text-xs font-bold text-white leading-tight">{hadits.title}</h4>
+            <h4 className="text-xs font-bold text-white leading-tight mt-0.5">{hadits.title}</h4>
           </div>
         </div>
 

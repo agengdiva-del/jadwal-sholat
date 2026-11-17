@@ -15,7 +15,7 @@ import { DailyHaditsCard } from './components/DailyHaditsCard';
 import { CitySelectorModal } from './components/CitySelectorModal';
 import { SettingsModal } from './components/SettingsModal';
 import { MiniWidgetFloating, WidgetGuideModal } from './components/MiniWidget';
-import { AdzanRingingBanner } from './components/AdzanRingingBanner';
+import { AdzanRingingBanner, ActiveBannerAlert } from './components/AdzanRingingBanner';
 import { BottomNav, ActiveTab } from './components/BottomNav';
 import { useAppSettings } from './hooks/useAppSettings';
 import {
@@ -26,6 +26,7 @@ import {
   calculateAstronomicalPrayerTimes,
   PrayerName,
   ADZAN_PRAYERS,
+  PRAYER_DISPLAY_NAMES,
 } from './utils/prayerEngine';
 import { CityInfo, DEFAULT_CITY, POPULAR_CITIES } from './data/cities';
 import { audioEngine, AdzanSoundType } from './utils/audioEngine';
@@ -33,10 +34,14 @@ import {
   sendPrayerNotification,
   sendEarlyPrayerNotification,
   sendEarlyEventNotification,
+  sendHabitReminderNotification,
+  sendTestNotification,
+  requestNotificationPermission,
 } from './utils/notificationService';
 import { getDetailedHijriDate, getTomorrowIslamicEvents } from './data/islamicEvents';
 import { getContextualSunnahPractices } from './data/sunnahPractices';
-import { Volume2, VolumeX, Zap, Sparkles, BookOpen, Clock } from 'lucide-react';
+import { getTodayHabits } from './data/istiqomahHabits';
+import { Volume2, VolumeX, Zap, Sparkles, BookOpen, Clock, Bell, X } from 'lucide-react';
 
 export default function App() {
   const {
@@ -73,15 +78,21 @@ export default function App() {
   const [isWidgetGuideOpen, setIsWidgetGuideOpen] = useState(false);
   const [isMiniWidgetOpen, setIsMiniWidgetOpen] = useState(false);
 
-  // Audio & Alarm
+  // Audio & Alarm & Banners
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
   const [ringingPrayer, setRingingPrayer] = useState<PrayerName | null>(null);
   const [ringingTime, setRingingTime] = useState<string>('');
+  const [ringingAudioLabel, setRingingAudioLabel] = useState<string>('');
+  const [activeReminder, setActiveReminder] = useState<ActiveBannerAlert | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+  const [dismissNotifPrompt, setDismissNotifPrompt] = useState(false);
 
   const triggeredPrayersRef = useRef<Set<string>>(new Set());
 
-  // Unlock AudioContext on first tap
+  // Unlock AudioContext on first tap & listen to Service Worker notification actions
   useEffect(() => {
     const handleFirstTouch = () => {
       audioEngine.unlockAudio();
@@ -90,9 +101,36 @@ export default function App() {
     };
     window.addEventListener('touchstart', handleFirstTouch, { passive: true });
     window.addEventListener('click', handleFirstTouch, { passive: true });
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'NOTIFICATION_ACTION') {
+        const action = event.data.action;
+        if (action === 'stop_adzan') {
+          audioEngine.stopAll();
+          setRingingPrayer(null);
+          setActiveReminder(null);
+        } else if (action === 'open_doa') {
+          audioEngine.stopAll();
+          setRingingPrayer(null);
+          setActiveTab('istiqomah');
+        } else if (action === 'open_calendar') {
+          setActiveTab('calendar');
+        } else if (action === 'open_istiqomah') {
+          setActiveTab('istiqomah');
+        }
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
     return () => {
       window.removeEventListener('touchstart', handleFirstTouch);
       window.removeEventListener('click', handleFirstTouch);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
     };
   }, []);
 
@@ -143,40 +181,109 @@ export default function App() {
 
       const currentTotalMin = now.getHours() * 60 + now.getMinutes();
 
-      // Check 1: Exact Adzan Time Trigger
-      ADZAN_PRAYERS.forEach((prayerName) => {
+      // Helper to resolve audio display label
+      const getAudioLabel = (soundType: AdzanSoundType, customAudioId?: string): string => {
+        if (soundType === 'adzan_custom') {
+          return audioEngine.getCustomAudioName(customAudioId) || 'Audio Kustom';
+        }
+        if (soundType === 'adzan_default') {
+          const override = audioEngine.getDefaultOverrideAudio();
+          return override ? override.name : 'Adzan Default';
+        }
+        if (soundType === 'bedug_takbir') return 'Bedug Nusantara';
+        if (soundType === 'adzan_melodic') return 'Adzan Melodik';
+        if (soundType === 'adzan_short') return 'Adzan Pendek';
+        return 'Notifikasi Halus';
+      };
+
+      // Check 1: Exact Prayer Time Trigger (including imsak / sunrise if configured enabled)
+      const scheduledPrayers: PrayerName[] = [...ADZAN_PRAYERS, 'imsak', 'sunrise'];
+      scheduledPrayers.forEach((prayerName) => {
         const prayerTime = prayers[prayerName];
-        if (prayerTime && prayerTime === timeStr) {
+        if (!prayerTime) return;
+
+        const [ph, pm] = prayerTime.split(':').map(Number);
+        const prayerTotalMin = ph * 60 + pm;
+        const diffMinutes = prayerTotalMin - currentTotalMin;
+        const alertConfig = settings.prayerAlerts[prayerName];
+
+        // Trigger within exact minute or 1-minute wake-up grace window
+        if ((prayerTime === timeStr || diffMinutes === 0) && alertConfig?.enabled) {
           const key = `${todayDateStr}_${prayerName}`;
           if (!triggeredPrayersRef.current.has(key)) {
             triggeredPrayersRef.current.add(key);
 
-            sendPrayerNotification(next.displayName, prayerTime, city.name);
+            const prayerLabel = PRAYER_DISPLAY_NAMES[prayerName];
+            const shouldSound = !settings.muteAll && settings.soundOnReminder;
 
-            const alertConfig = settings.prayerAlerts[prayerName];
-            if (alertConfig && alertConfig.enabled && !settings.muteAll) {
+            if (settings.lockScreenNotification) {
+              sendPrayerNotification(prayerLabel, prayerTime, city.name, {
+                withSound: shouldSound,
+                withVibration: settings.vibrationEnabled,
+                lockScreen: true,
+              });
+            }
+
+            if (settings.notificationBanner) {
               setRingingPrayer(prayerName);
               setRingingTime(prayerTime);
-              audioEngine.playSound(alertConfig.soundType, () => {
-                setRingingPrayer(null);
-              });
+              setRingingAudioLabel(getAudioLabel(alertConfig.soundType, alertConfig.customAudioId));
+            }
+
+            if (shouldSound) {
+              audioEngine.playSound(
+                alertConfig.soundType,
+                () => setRingingPrayer(null),
+                {
+                  customAudioId: alertConfig.customAudioId,
+                  metadata: {
+                    title: `Adzan ${prayerLabel} (${prayerTime} WIB)`,
+                    subtitle: `Demi Waktu • ${city.name}`,
+                  },
+                  vibrate: settings.vibrationEnabled,
+                }
+              );
             }
           }
         }
 
-        // Check 2: 7-Minute Early Prayer Reminder (Peringatan 7 menit sebelum masuk waktu sholat)
-        if (settings.earlyPrayerReminder && prayerTime) {
-          const [ph, pm] = prayerTime.split(':').map(Number);
-          const prayerTotalMin = ph * 60 + pm;
-          const diffMinutes = prayerTotalMin - currentTotalMin;
-
-          if (diffMinutes === (settings.earlyPrayerReminderMinutes || 7)) {
+        // Check 2: 7-Minute Early Prayer Reminder (only for 5 fardhu prayers)
+        if (settings.earlyPrayerReminder && ADZAN_PRAYERS.includes(prayerName)) {
+          const earlyMins = settings.earlyPrayerReminderMinutes || 7;
+          if (diffMinutes === earlyMins) {
             const earlyKey = `early7m_${todayDateStr}_${prayerName}`;
             if (!triggeredPrayersRef.current.has(earlyKey)) {
               triggeredPrayersRef.current.add(earlyKey);
-              sendEarlyPrayerNotification(prayerName.toUpperCase(), prayerTime, settings.earlyPrayerReminderMinutes || 7);
-              if (!settings.muteAll) {
-                audioEngine.playSound('soft_chime');
+              const prayerLabel = PRAYER_DISPLAY_NAMES[prayerName];
+              const shouldSound = !settings.muteAll && settings.soundOnReminder;
+
+              if (settings.lockScreenNotification) {
+                sendEarlyPrayerNotification(prayerLabel, prayerTime, earlyMins, {
+                  withSound: shouldSound,
+                  withVibration: settings.vibrationEnabled,
+                  lockScreen: true,
+                });
+              }
+
+              if (settings.notificationBanner) {
+                setActiveReminder({
+                  id: earlyKey,
+                  type: 'early_prayer',
+                  badge: `⏳ ${earlyMins} Menit Lagi`,
+                  title: `Menuju Waktu Sholat ${prayerLabel}`,
+                  subtitle: `Bersiap berwudhu dan merapikan urusan. Waktu ${prayerLabel} masuk pukul ${prayerTime} WIB.`,
+                  timeStr: prayerTime,
+                });
+              }
+
+              if (shouldSound) {
+                audioEngine.playSound('soft_chime', undefined, {
+                  metadata: {
+                    title: `${earlyMins} Menit Menuju ${prayerLabel}`,
+                    subtitle: `Pukul ${prayerTime} WIB • ${city.name}`,
+                  },
+                  vibrate: settings.vibrationEnabled,
+                });
               }
             }
           }
@@ -191,12 +298,73 @@ export default function App() {
           const tomorrowEvents = getTomorrowIslamicEvents(hijri);
           if (tomorrowEvents.length > 0) {
             triggeredPrayersRef.current.add(eventKey);
-            tomorrowEvents.forEach((ev) => {
-              sendEarlyEventNotification(ev.title, ev.virtue || ev.description);
-            });
+            const firstEv = tomorrowEvents[0];
+            const shouldSound = !settings.muteAll && settings.soundOnReminder;
+
+            if (settings.lockScreenNotification) {
+              tomorrowEvents.forEach((ev) => {
+                sendEarlyEventNotification(ev.title, ev.virtue || ev.description, {
+                  withSound: shouldSound,
+                  withVibration: settings.vibrationEnabled,
+                  lockScreen: true,
+                });
+              });
+            }
+
+            if (settings.notificationBanner) {
+              setActiveReminder({
+                id: eventKey,
+                type: 'early_event',
+                badge: '🌙 Besok Hari Besar Islam',
+                title: firstEv.title,
+                subtitle: firstEv.virtue || firstEv.description,
+              });
+            }
           }
         }
       }
+
+      // Check 4: Istiqomah Daily Habit Reminders
+      const todayHabits = getTodayHabits(now);
+      todayHabits.forEach((habit) => {
+        if (habit.reminderTime && habit.reminderTime === timeStr) {
+          const habitKey = `habit_${todayDateStr}_${habit.id}`;
+          if (!triggeredPrayersRef.current.has(habitKey)) {
+            triggeredPrayersRef.current.add(habitKey);
+            const shouldSound = !settings.muteAll && settings.soundOnReminder;
+
+            if (settings.lockScreenNotification) {
+              sendHabitReminderNotification(habit.title, habit.subtitle, timeStr, {
+                withSound: shouldSound,
+                withVibration: settings.vibrationEnabled,
+                lockScreen: true,
+              });
+            }
+
+            if (settings.notificationBanner) {
+              setActiveReminder({
+                id: habitKey,
+                type: 'habit',
+                badge: '✨ Amalan Istiqomah',
+                title: habit.title,
+                subtitle: habit.subtitle,
+                timeStr,
+                habitId: habit.id,
+              });
+            }
+
+            if (shouldSound) {
+              audioEngine.playSound('soft_chime', undefined, {
+                metadata: {
+                  title: `Pengingat Amalan: ${habit.title}`,
+                  subtitle: habit.subtitle,
+                },
+                vibrate: settings.vibrationEnabled,
+              });
+            }
+          }
+        }
+      });
     };
 
     const intervalMs = settings.batterySaver && document.hidden ? 10000 : 1000;
@@ -215,13 +383,21 @@ export default function App() {
     };
   }, [prayers, city, settings]);
 
-  const handlePreviewSound = (type: AdzanSoundType) => {
+  const handlePreviewSound = (type: AdzanSoundType, customAudioId?: string, label?: string) => {
     if (isPlayingPreview) {
       audioEngine.stopAll();
       setIsPlayingPreview(false);
     } else {
       setIsPlayingPreview(true);
-      audioEngine.playSound(type, () => setIsPlayingPreview(false));
+      audioEngine.playSound(
+        type,
+        () => setIsPlayingPreview(false),
+        {
+          customAudioId,
+          metadata: { title: label || 'Pratinjau Suara Adzan', subtitle: 'Demi Waktu' },
+          vibrate: settings.vibrationEnabled,
+        }
+      );
     }
   };
 
@@ -234,8 +410,10 @@ export default function App() {
     audioEngine.stopAll();
     setRingingPrayer(null);
     setTimeout(() => {
-      if (!settings.muteAll) {
-        audioEngine.playSound('soft_chime');
+      if (!settings.muteAll && settings.soundOnReminder) {
+        audioEngine.playSound('soft_chime', undefined, {
+          metadata: { title: 'Pengingat Ulang Sholat', subtitle: 'Demi Waktu' },
+        });
       }
     }, 5 * 60 * 1000);
   };
@@ -243,6 +421,66 @@ export default function App() {
   const handleOpenDoaFromBanner = () => {
     handleStopAdzan();
     setActiveTab('istiqomah');
+  };
+
+  const handleDismissReminder = () => {
+    audioEngine.stopAll();
+    setActiveReminder(null);
+  };
+
+  const handleActionReminder = (reminder: ActiveBannerAlert) => {
+    audioEngine.stopAll();
+    setActiveReminder(null);
+    if (reminder.type === 'habit') {
+      setActiveTab('istiqomah');
+    } else if (reminder.type === 'early_event') {
+      setActiveTab('calendar');
+    }
+  };
+
+  const handleTestAllNotifications = () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+    // 1. Trigger OS Lock-Screen & Banner Notification
+    if (settings.lockScreenNotification) {
+      sendTestNotification({
+        withSound: settings.soundOnReminder && !settings.muteAll,
+        withVibration: settings.vibrationEnabled,
+        lockScreen: true,
+      });
+    }
+
+    // 2. Trigger In-App Heads-Up Banner
+    if (settings.notificationBanner) {
+      setActiveReminder({
+        id: `test_${Date.now()}`,
+        type: 'test',
+        badge: '🧪 Uji Banner & Layar Kunci',
+        title: 'Notifikasi Banner, Layar Kunci & Suara Aktif!',
+        subtitle:
+          'Peringatan waktu sholat, 7 menit sebelumnya, H-1 hari besar, dan amalan istiqomah siap tampil di layar Anda.',
+        timeStr,
+      });
+    }
+
+    // 3. Trigger Configured Audio Sound
+    if (settings.soundOnReminder && !settings.muteAll) {
+      const cfg = settings.prayerAlerts[nextPrayer.name] || { soundType: 'adzan_default' };
+      audioEngine.playSound(
+        cfg.soundType,
+        undefined,
+        {
+          customAudioId: cfg.customAudioId,
+          metadata: {
+            title: `Tes Adzan ${nextPrayer.displayName} (${timeStr})`,
+            subtitle: `Demi Waktu • ${city.name}`,
+          },
+          vibrate: settings.vibrationEnabled,
+        }
+      );
+    }
   };
 
   const handleUseGPS = async () => {
@@ -345,17 +583,51 @@ export default function App() {
         </header>
       )}
 
-      {/* Ringing Alert Banner (when Adzan sounds) */}
+      {/* Ringing & Reminder Alert Banner (Banner, Lock Screen & Sound) */}
       <AdzanRingingBanner
         ringingPrayer={ringingPrayer}
         ringingTime={ringingTime}
+        ringingAudioLabel={ringingAudioLabel}
+        activeReminder={activeReminder}
         onStopAdzan={handleStopAdzan}
         onSnooze={handleSnooze}
         onOpenDoa={handleOpenDoaFromBanner}
+        onDismissReminder={handleDismissReminder}
+        onActionReminder={handleActionReminder}
       />
 
       {/* Main Viewport */}
       <main className="flex-1 w-full max-w-md mx-auto px-3 pt-2 pb-4">
+        {/* Compact Notification Permission Bar (only if permission not yet decided) */}
+        {notifPermission === 'default' && !dismissNotifPrompt && (
+          <div className="mb-2 p-2.5 rounded-2xl bg-gradient-to-r from-emerald-950/90 to-teal-950/90 border border-emerald-500/40 flex items-center justify-between gap-2 text-xs shadow-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-amber-300 flex-shrink-0 animate-pulse" />
+              <span className="text-[11px] text-emerald-100 leading-tight">
+                Aktifkan notifikasi agar Adzan &amp; pengingat tampil di <strong>Banner &amp; Layar Kunci</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <button
+                onClick={async () => {
+                  const granted = await requestNotificationPermission();
+                  setNotifPermission(granted ? 'granted' : 'denied');
+                }}
+                className="px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-[10px] active:scale-95 transition"
+              >
+                Aktifkan
+              </button>
+              <button
+                onClick={() => setDismissNotifPrompt(true)}
+                className="p-1 text-stone-400 hover:text-white"
+                aria-label="Tutup"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ======================================================== */}
         {/* TAB 1: COMPACT SINGLE-SCREEN HOME VIEW                    */}
         {/* ======================================================== */}
@@ -484,7 +756,9 @@ export default function App() {
               onClose={() => setActiveTab('schedule')}
               settings={settings}
               onUpdateSettings={updateSettings}
+              onUpdatePrayerAlert={setPrayerAlert}
               onOpenWidgetGuide={() => setIsWidgetGuideOpen(true)}
+              onTestAllNotifications={handleTestAllNotifications}
             />
           </div>
         )}
@@ -522,7 +796,9 @@ export default function App() {
           onClose={() => setIsSettingsModalOpen(false)}
           settings={settings}
           onUpdateSettings={updateSettings}
+          onUpdatePrayerAlert={setPrayerAlert}
           onOpenWidgetGuide={() => setIsWidgetGuideOpen(true)}
+          onTestAllNotifications={handleTestAllNotifications}
         />
       )}
 

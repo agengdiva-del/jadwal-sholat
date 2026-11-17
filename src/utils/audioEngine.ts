@@ -1,8 +1,21 @@
 /**
  * Audio Engine for "Demi Waktu"
- * Supports realistic recorded MP3/MPEG Adzan audio file as default,
- * with zero-dependency Web Audio API procedural synthesis fallback.
+ * Supports:
+ * - Default recorded Adzan (or user-uploaded custom replacement for the Default Adzan)
+ * - Per-prayer custom uploaded audio files stored reliably in IndexedDB
+ * - Web Audio API procedural synthesis fallbacks & alert chimes
+ * - Lock-screen Media Session metadata & controls while Adzan plays
  */
+
+import {
+  CustomAudioFile,
+  getAllCustomAudios,
+  createCustomAudioFromFile,
+  deleteCustomAudioRecord,
+  getDefaultOverrideId,
+  setDefaultOverrideId as persistDefaultOverrideId,
+  migrateLegacyCustomAudio,
+} from './audioStorage';
 
 export const DEFAULT_ADZAN_AUDIO_PATH = '/assets/aistudio/WhatsApp_Audio_2026-10-27_at_16.01.07_7b041e01.mpeg';
 export const CUSTOM_ADZAN_STORAGE_KEY = 'demi_waktu_custom_adzan_audio';
@@ -15,6 +28,15 @@ export type AdzanSoundType =
   | 'adzan_short'
   | 'soft_chime';
 
+export interface PlaySoundOptions {
+  customAudioId?: string;
+  metadata?: {
+    title: string;
+    subtitle?: string;
+  };
+  vibrate?: boolean;
+}
+
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private isPlaying: boolean = false;
@@ -22,60 +44,124 @@ class AudioEngine {
   private currentVolume: number = 0.85;
   private unlocked: boolean = false;
   private currentAudioEl: HTMLAudioElement | null = null;
-  private customAudioDataUrl: string | null = null;
+  private customAudios: CustomAudioFile[] = [];
+  private defaultOverrideId: string | null = null;
+  private listeners: Set<() => void> = new Set();
+  private initializedPromise: Promise<void> | null = null;
+  private activeTimeouts: number[] = [];
 
   constructor() {
-    this.loadCustomAudioFromStorage();
+    this.defaultOverrideId = getDefaultOverrideId();
+    this.initializedPromise = this.initStorage();
   }
 
-  public loadCustomAudioFromStorage() {
+  private async initStorage() {
+    if (typeof window === 'undefined') return;
     try {
-      if (typeof window !== 'undefined') {
-        const stored = localStorage.getItem(CUSTOM_ADZAN_STORAGE_KEY);
-        if (stored) {
-          this.customAudioDataUrl = stored;
-        }
+      await migrateLegacyCustomAudio();
+      this.customAudios = await getAllCustomAudios();
+      this.defaultOverrideId = getDefaultOverrideId();
+      // Clear stale override ID if file no longer exists
+      if (
+        this.defaultOverrideId &&
+        !this.customAudios.some((a) => a.id === this.defaultOverrideId)
+      ) {
+        this.defaultOverrideId = null;
+        persistDefaultOverrideId(null);
       }
+      this.notifyListeners();
     } catch (e) {
-      console.warn('Error reading custom adzan audio from storage:', e);
+      console.warn('AudioEngine storage init failed:', e);
     }
   }
 
-  public setCustomAudio(dataUrl: string, name?: string) {
-    this.customAudioDataUrl = dataUrl;
-    try {
-      localStorage.setItem(CUSTOM_ADZAN_STORAGE_KEY, dataUrl);
-      if (name) {
-        localStorage.setItem(CUSTOM_ADZAN_STORAGE_KEY + '_name', name);
-      }
-    } catch (e) {
-      console.warn('Failed saving custom audio to localStorage (file might be too large):', e);
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyListeners() {
+    this.listeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {}
+    });
+  }
+
+  public async ensureInitialized(): Promise<void> {
+    if (this.initializedPromise) {
+      await this.initializedPromise;
     }
   }
 
-  public getCustomAudioName(): string | null {
-    try {
-      return localStorage.getItem(CUSTOM_ADZAN_STORAGE_KEY + '_name') || 'Audio Adzan Kustom';
-    } catch {
-      return null;
+  public async refreshCustomAudios(): Promise<CustomAudioFile[]> {
+    this.customAudios = await getAllCustomAudios();
+    this.notifyListeners();
+    return this.customAudios;
+  }
+
+  public getCustomAudios(): CustomAudioFile[] {
+    return this.customAudios;
+  }
+
+  public getCustomAudioById(id?: string | null): CustomAudioFile | undefined {
+    if (!id) return undefined;
+    return this.customAudios.find((a) => a.id === id);
+  }
+
+  public async addCustomAudio(file: File): Promise<CustomAudioFile> {
+    await this.ensureInitialized();
+    const saved = await createCustomAudioFromFile(file);
+    this.customAudios = await getAllCustomAudios();
+    this.notifyListeners();
+    return saved;
+  }
+
+  public async removeCustomAudioById(id: string): Promise<void> {
+    await deleteCustomAudioRecord(id);
+    if (this.defaultOverrideId === id) {
+      this.defaultOverrideId = null;
+      persistDefaultOverrideId(null);
     }
+    this.customAudios = await getAllCustomAudios();
+    this.notifyListeners();
+  }
+
+  public setDefaultOverride(id: string | null) {
+    this.defaultOverrideId = id;
+    persistDefaultOverrideId(id);
+    this.notifyListeners();
+  }
+
+  public getDefaultOverrideId(): string | null {
+    return this.defaultOverrideId;
+  }
+
+  public getDefaultOverrideAudio(): CustomAudioFile | undefined {
+    if (!this.defaultOverrideId) return undefined;
+    return this.customAudios.find((a) => a.id === this.defaultOverrideId);
   }
 
   public hasCustomAudio(): boolean {
-    return !!this.customAudioDataUrl;
+    return this.customAudios.length > 0;
   }
 
-  public removeCustomAudio() {
-    this.customAudioDataUrl = null;
-    try {
-      localStorage.removeItem(CUSTOM_ADZAN_STORAGE_KEY);
-      localStorage.removeItem(CUSTOM_ADZAN_STORAGE_KEY + '_name');
-    } catch {}
+  public getCustomAudioName(id?: string): string | null {
+    if (id) {
+      return this.getCustomAudioById(id)?.name || null;
+    }
+    const override = this.getDefaultOverrideAudio();
+    if (override) return override.name;
+    return this.customAudios[0]?.name || null;
   }
 
   private getContext(): AudioContext {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended') {
@@ -97,7 +183,7 @@ class AudioEngine {
       source.connect(ctx.destination);
       source.start(0);
       this.unlocked = true;
-    } catch (e) {
+    } catch {
       // ignore
     }
   }
@@ -119,8 +205,42 @@ class AudioEngine {
     return this.isPlaying;
   }
 
+  private setLockScreenMediaSession(title: string, subtitle?: string) {
+    try {
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title,
+          artist: subtitle || 'Demi Waktu — Pengingat Sholat',
+          album: 'Adzan & Pengingat Ibadah',
+          artwork: [
+            { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+            { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          ],
+        });
+        navigator.mediaSession.playbackState = 'playing';
+        navigator.mediaSession.setActionHandler('pause', () => this.stopAll());
+        navigator.mediaSession.setActionHandler('stop', () => this.stopAll());
+      }
+    } catch {}
+  }
+
+  private clearLockScreenMediaSession() {
+    try {
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'none';
+      }
+    } catch {}
+  }
+
   public stopAll() {
     this.isPlaying = false;
+    this.clearLockScreenMediaSession();
+
+    for (const tid of this.activeTimeouts) {
+      clearTimeout(tid);
+    }
+    this.activeTimeouts = [];
+
     if (this.currentAudioEl) {
       try {
         this.currentAudioEl.pause();
@@ -132,7 +252,7 @@ class AudioEngine {
       try {
         if (node.stop) node.stop();
         if (node.disconnect) node.disconnect();
-      } catch (e) {
+      } catch {
         // ignore already stopped
       }
     }
@@ -151,13 +271,33 @@ class AudioEngine {
   }
 
   /**
-   * Play selected adzan/alert sound (defaults to recorded adzan_default)
+   * Play selected adzan/alert sound
+   * - If type is 'adzan_default': plays custom override if user replaced default, else built-in DEFAULT_ADZAN_AUDIO_PATH.
+   * - If type is 'adzan_custom': plays customAudioId if provided, else first uploaded custom audio, else default.
    */
-  public async playSound(type: AdzanSoundType = 'adzan_default', onEnded?: () => void) {
+  public async playSound(
+    type: AdzanSoundType = 'adzan_default',
+    onEnded?: () => void,
+    options?: PlaySoundOptions
+  ) {
     this.stopAll();
     this.unlockAudio();
+    await this.ensureInitialized();
+
     this.isPlaying = true;
-    this.triggerVibration();
+    if (options?.vibrate !== false) {
+      this.triggerVibration();
+    }
+
+    const mediaTitle = options?.metadata?.title || 'Adzan Demi Waktu';
+    const mediaSubtitle = options?.metadata?.subtitle || 'Waktu Sholat Telah Tiba';
+    this.setLockScreenMediaSession(mediaTitle, mediaSubtitle);
+
+    const handleComplete = () => {
+      this.clearLockScreenMediaSession();
+      this.isPlaying = false;
+      if (onEnded) onEnded();
+    };
 
     const ctx = this.getContext();
     const masterGain = ctx.createGain();
@@ -165,34 +305,43 @@ class AudioEngine {
     masterGain.connect(ctx.destination);
 
     switch (type) {
-      case 'adzan_custom':
-        if (this.customAudioDataUrl) {
-          this.playAdzanAudioFile(this.customAudioDataUrl, masterGain, onEnded);
+      case 'adzan_custom': {
+        const targetCustom =
+          (options?.customAudioId ? this.getCustomAudioById(options.customAudioId) : undefined) ||
+          this.getDefaultOverrideAudio() ||
+          this.customAudios[0];
+
+        if (targetCustom?.dataUrl) {
+          this.playAdzanAudioFile(targetCustom.dataUrl, masterGain, handleComplete);
         } else {
-          this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, masterGain, onEnded);
+          this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, masterGain, handleComplete);
         }
         break;
-      case 'adzan_default':
-        this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, masterGain, onEnded);
+      }
+      case 'adzan_default': {
+        const defaultOverride = this.getDefaultOverrideAudio();
+        const url = defaultOverride?.dataUrl || DEFAULT_ADZAN_AUDIO_PATH;
+        this.playAdzanAudioFile(url, masterGain, handleComplete);
         break;
+      }
       case 'bedug_takbir':
-        this.playBedugTakbir(ctx, masterGain, onEnded);
+        this.playBedugTakbir(ctx, masterGain, handleComplete);
         break;
       case 'adzan_short':
-        this.playAdzanShort(ctx, masterGain, onEnded);
+        this.playAdzanShort(ctx, masterGain, handleComplete);
         break;
       case 'soft_chime':
-        this.playSoftChime(ctx, masterGain, onEnded);
+        this.playSoftChime(ctx, masterGain, handleComplete);
         break;
       case 'adzan_melodic':
       default:
-        this.playAdzanMelodic(ctx, masterGain, onEnded);
+        this.playAdzanMelodic(ctx, masterGain, handleComplete);
         break;
     }
   }
 
   /**
-   * Plays the default recorded Adzan audio file
+   * Plays an audio file (built-in MPEG or custom uploaded DataURL)
    * Features graceful fallback to melodic procedural synthesis if offline or blocked
    */
   private playAdzanAudioFile(url: string, destination: GainNode, onEnded?: () => void) {
@@ -210,6 +359,7 @@ class AudioEngine {
           this.currentAudioEl = null;
         }
         this.isPlaying = false;
+        this.clearLockScreenMediaSession();
         if (onEnded) onEnded();
       };
 
@@ -225,7 +375,7 @@ class AudioEngine {
       const playPromise = audio.play();
       if (playPromise !== undefined) {
         playPromise.catch((err) => {
-          console.warn('Audio play was prevented by browser policy, falling back to WebAudio synth:', err);
+          console.warn('Audio play prevented by browser policy, falling back to WebAudio synth:', err);
           if (this.isPlaying && this.currentAudioEl === audio) {
             this.currentAudioEl = null;
             this.playAdzanMelodic(this.getContext(), destination, onEnded);
@@ -243,27 +393,21 @@ class AudioEngine {
    */
   private playBedugTakbir(ctx: AudioContext, destination: GainNode, onEnded?: () => void) {
     const startTime = ctx.currentTime;
-    // Rhythm pattern: strike - pause - strike - strike - double-thump
     const strikeTimes = [0, 0.6, 1.2, 1.7, 2.3, 2.7, 3.1, 3.8, 4.4, 5.0, 5.6];
 
     strikeTimes.forEach((t) => {
       const strikeStart = startTime + t;
-
-      // Deep drum shell resonance (35-70 Hz)
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
 
-      // Pitch drop for realistic membrane physics
       osc.frequency.setValueAtTime(95, strikeStart);
       osc.frequency.exponentialRampToValueAtTime(42, strikeStart + 0.09);
 
-      // Amplitude envelope
       gain.gain.setValueAtTime(0, strikeStart);
       gain.gain.linearRampToValueAtTime(0.85, strikeStart + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, strikeStart + 0.55);
 
-      // Lowpass filter for deep wooden acoustic timbre
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(140, strikeStart);
@@ -278,12 +422,13 @@ class AudioEngine {
     });
 
     const totalDuration = 6.2;
-    setTimeout(() => {
+    const tid = window.setTimeout(() => {
       if (this.isPlaying) {
         this.isPlaying = false;
         if (onEnded) onEnded();
       }
     }, totalDuration * 1000);
+    this.activeTimeouts.push(tid);
   }
 
   /**
@@ -292,32 +437,18 @@ class AudioEngine {
   private playAdzanMelodic(ctx: AudioContext, destination: GainNode, onEnded?: () => void) {
     const startTime = ctx.currentTime + 0.1;
 
-    // Adzan phrase notes sequence: "Allahu Akbar..."
-    // Musical frequencies approximating Maqam Hijaz/Bayati (D4 root around 293 Hz)
-    // D4 (293.66), Eb4 (311.13), F#4 (369.99), G4 (392.00), A4 (440.00), Bb4 (466.16)
     const melody: { f: number; dur: number; bendTo?: number }[] = [
-      // Al-laa-hu
       { f: 293.66, dur: 0.9, bendTo: 311.13 },
       { f: 369.99, dur: 1.2, bendTo: 392.00 },
-      // Ak-bar
       { f: 440.00, dur: 1.5, bendTo: 415.30 },
       { f: 369.99, dur: 1.8, bendTo: 293.66 },
-
-      // Pause / breath
       { f: 0, dur: 0.5 },
-
-      // Al-laa-hu (second repetition)
       { f: 293.66, dur: 0.8, bendTo: 329.63 },
       { f: 369.99, dur: 1.1, bendTo: 392.00 },
-      // Ak-bar
       { f: 440.00, dur: 1.6, bendTo: 466.16 },
       { f: 392.00, dur: 1.2, bendTo: 369.99 },
       { f: 293.66, dur: 2.2, bendTo: 293.66 },
-
-      // Pause
       { f: 0, dur: 0.6 },
-
-      // Ash-hadu an laa ilaaha illallaah
       { f: 369.99, dur: 1.2, bendTo: 392.00 },
       { f: 440.00, dur: 1.4, bendTo: 466.16 },
       { f: 440.00, dur: 1.2, bendTo: 392.00 },
@@ -329,7 +460,6 @@ class AudioEngine {
 
     melody.forEach((note) => {
       if (note.f > 0) {
-        // Dual harmonic oscillator to synthesize rich resonant vocal formants
         const osc1 = ctx.createOscillator();
         const osc2 = ctx.createOscillator();
         const subOsc = ctx.createOscillator();
@@ -341,9 +471,8 @@ class AudioEngine {
         osc2.type = 'triangle';
         subOsc.type = 'sine';
 
-        // Frequency with smooth vocal bend
         osc1.frequency.setValueAtTime(note.f, currentT);
-        osc2.frequency.setValueAtTime(note.f * 1.002, currentT); // slight detune for chorus warmth
+        osc2.frequency.setValueAtTime(note.f * 1.002, currentT);
         subOsc.frequency.setValueAtTime(note.f / 2, currentT);
 
         if (note.bendTo) {
@@ -351,18 +480,15 @@ class AudioEngine {
           osc2.frequency.linearRampToValueAtTime(note.bendTo * 1.002, currentT + note.dur * 0.75);
         }
 
-        // Formant filter (emulates human vocal tract vowel 'A' and 'U')
         formantFilter.type = 'bandpass';
         formantFilter.frequency.setValueAtTime(750, currentT);
         formantFilter.Q.setValueAtTime(3.5, currentT);
 
-        // Vocal envelope
         noteGain.gain.setValueAtTime(0, currentT);
         noteGain.gain.linearRampToValueAtTime(0.5, currentT + 0.12);
         noteGain.gain.setValueAtTime(0.45, currentT + note.dur - 0.15);
         noteGain.gain.linearRampToValueAtTime(0.001, currentT + note.dur);
 
-        // Connect
         osc1.connect(formantFilter);
         osc2.connect(formantFilter);
         subOsc.connect(noteGain);
@@ -384,12 +510,13 @@ class AudioEngine {
     });
 
     const totalSeconds = currentT - startTime + 0.5;
-    setTimeout(() => {
+    const tid = window.setTimeout(() => {
       if (this.isPlaying) {
         this.isPlaying = false;
         if (onEnded) onEnded();
       }
     }, totalSeconds * 1000);
+    this.activeTimeouts.push(tid);
   }
 
   /**
@@ -425,20 +552,21 @@ class AudioEngine {
       t += n.dur;
     });
 
-    setTimeout(() => {
+    const tid = window.setTimeout(() => {
       if (this.isPlaying) {
         this.isPlaying = false;
         if (onEnded) onEnded();
       }
     }, (t - startTime + 0.3) * 1000);
+    this.activeTimeouts.push(tid);
   }
 
   /**
-   * Soft Chime (Gentle Bell/Kalimba for offices)
+   * Soft Chime (Gentle Bell/Kalimba for early reminders & habits)
    */
   private playSoftChime(ctx: AudioContext, destination: GainNode, onEnded?: () => void) {
     const startTime = ctx.currentTime + 0.05;
-    const chords = [523.25, 659.25, 783.99, 1046.5]; // C Major arpeggio
+    const chords = [523.25, 659.25, 783.99, 1046.5];
 
     chords.forEach((freq, idx) => {
       const t = startTime + idx * 0.22;
@@ -449,7 +577,7 @@ class AudioEngine {
       osc.frequency.setValueAtTime(freq, t);
 
       gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(0.4, t + 0.02);
+      gain.gain.linearRampToValueAtTime(0.45, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
 
       osc.connect(gain);
@@ -460,12 +588,13 @@ class AudioEngine {
       this.activeNodes.push(osc, gain);
     });
 
-    setTimeout(() => {
+    const tid = window.setTimeout(() => {
       if (this.isPlaying) {
         this.isPlaying = false;
         if (onEnded) onEnded();
       }
     }, 2800);
+    this.activeTimeouts.push(tid);
   }
 }
 

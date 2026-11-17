@@ -8,6 +8,7 @@ export type AppTheme = 'amoled' | 'dark' | 'light';
 export interface PrayerAlertConfig {
   enabled: boolean;
   soundType: AdzanSoundType;
+  customAudioId?: string;
 }
 
 export interface AppSettings {
@@ -22,6 +23,9 @@ export interface AppSettings {
   earlyPrayerReminder: boolean; // Peringatan 7 menit sebelum masuk waktu sholat
   earlyPrayerReminderMinutes: number; // default 7
   earlyEventReminder: boolean; // Peringatan 1 hari sebelum hari besar Islam
+  notificationBanner: boolean; // Tampilkan banner mengambang di layar
+  lockScreenNotification: boolean; // Tampilkan notifikasi di layar kunci & panel notifikasi HP
+  soundOnReminder: boolean; // Putar suara saat notifikasi/peringatan muncul
   fajrTatswib: boolean; // "Ash-shalatu khairum minan naum" for Subuh
   vibrationEnabled: boolean;
   showImsak: boolean;
@@ -50,6 +54,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   earlyPrayerReminder: true,
   earlyPrayerReminderMinutes: 7,
   earlyEventReminder: true,
+  notificationBanner: true,
+  lockScreenNotification: true,
+  soundOnReminder: true,
   fajrTatswib: true,
   vibrationEnabled: true,
   showImsak: true,
