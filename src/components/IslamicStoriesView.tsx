@@ -32,7 +32,7 @@ export const IslamicStoriesView: React.FC<IslamicStoriesViewProps> = ({
   }).format(currentDate);
 
   const handleCopyStory = () => {
-    const text = `📖 ${story.title}\n${story.subtitle}\n\n${story.content}\n\n💡 Hikmah & Pelajaran:\n${story.moralLesson}\n\n📚 Sumber: ${story.source}\n— Dibagikan via Aplikasi Demi Waktu`;
+    const text = `📖 ${story.title}\n${story.subtitle}\n\n${story.content}\n\n💡 Hikmah & Pelajaran:\n${story.moralLesson}\n\n📚 Sumber: ${story.source}\n— Dibagikan via Aplikasi elArjawy Sholat`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     audioEngine.triggerVibration([50]);

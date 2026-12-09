@@ -15,7 +15,7 @@ export const DailyHaditsCard: React.FC<DailyHaditsCardProps> = ({ currentDate = 
   const [notified, setNotified] = useState(false);
 
   const handleCopy = () => {
-    const text = `${hadits.title}\n\n${hadits.arabic ? hadits.arabic + '\n\n' : ''}"${hadits.matanIndo}"\n\n(${hadits.source})\n\nHikmah: ${hadits.hikmah}\n\n— Dibagikan via Aplikasi Demi Waktu`;
+    const text = `${hadits.title}\n\n${hadits.arabic ? hadits.arabic + '\n\n' : ''}"${hadits.matanIndo}"\n\n(${hadits.source})\n\nHikmah: ${hadits.hikmah}\n\n— Dibagikan via Aplikasi elArjawy Sholat`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

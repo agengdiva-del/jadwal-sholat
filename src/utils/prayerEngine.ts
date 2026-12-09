@@ -4,6 +4,8 @@
  * Provides 100% offline accuracy & seamless Aladhan API online synchronization
  */
 
+import { getDetailedHijriDate } from '../data/islamicEvents';
+
 export interface PrayerTimesData {
   imsak: string;      // 10 mins before Fajr
   fajr: string;       // Subuh
@@ -142,40 +144,10 @@ export function calculateAstronomicalPrayerTimes(
 }
 
 /**
- * Tabular Umm al-Qura approximate algorithm for offline Hijri date
+ * Unified Umm al-Qura Hijri date synchronized with calendar view
  */
 export function approximateHijriDate(date: Date): string {
-  const hijriMonths = [
-    'Muharram', 'Safar', 'Rabiul Awwal', 'Rabiul Akhir',
-    'Jumadil Awwal', 'Jumadil Akhir', 'Rajab', 'Sya’ban',
-    'Ramadhan', 'Syawwal', 'Dzulqa’dah', 'Dzulhijjah'
-  ];
-
-  // Convert Gregorian to Julian Day Number (JDN)
-  const y = date.getFullYear();
-  const m = date.getMonth() + 1;
-  const d = date.getDate();
-
-  const a = Math.floor((14 - m) / 12);
-  const yy = y + 4800 - a;
-  const mm = m + 12 * a - 3;
-  const jdn = d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) -
-              Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
-
-  // Convert JDN to Hijri
-  const l = jdn - 1948440 + 10632;
-  const n = Math.floor((l - 1) / 10631);
-  const l2 = l - 10631 * n + 354;
-  const j = (Math.floor((10985 - l2) / 5316)) * (Math.floor((50 * l2) / 17719)) +
-            (Math.floor(l2 / 5670)) * (Math.floor((43 * l2) / 15238));
-  const l3 = l2 - (Math.floor((30 - j) / 15)) * (Math.floor((17719 * j) / 50)) -
-             (Math.floor(j / 16)) * (Math.floor((15238 * j) / 43)) + 29;
-  const hijriMonthIndex = Math.floor((24 * l3) / 709) - 1;
-  const hijriDay = l3 - Math.floor((709 * (hijriMonthIndex + 1)) / 24);
-  const hijriYear = 30 * n + j - 30;
-
-  const validMonth = Math.max(0, Math.min(11, hijriMonthIndex));
-  return `${Math.max(1, hijriDay)} ${hijriMonths[validMonth]} ${hijriYear} H`;
+  return getDetailedHijriDate(date).formatted;
 }
 
 /**

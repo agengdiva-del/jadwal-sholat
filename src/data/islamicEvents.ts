@@ -226,9 +226,16 @@ export const MAJOR_ISLAMIC_EVENTS: IslamicEvent[] = [
 ];
 
 /**
- * Calculates current precise Hijri date details
+ * Helper to normalize a Date to local noon to prevent timezone/DST midnight drift
  */
-export function getDetailedHijriDate(date: Date): HijriDateDetails {
+function toLocalNoon(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
+}
+
+/**
+ * Tabular (Islamic-Civil) JDN fallback converter
+ */
+function getTabularHijriParts(date: Date): { day: number; monthIndex: number; year: number } {
   const y = date.getFullYear();
   const m = date.getMonth() + 1;
   const d = date.getDate();
@@ -236,23 +243,110 @@ export function getDetailedHijriDate(date: Date): HijriDateDetails {
   const a = Math.floor((14 - m) / 12);
   const yy = y + 4800 - a;
   const mm = m + 12 * a - 3;
-  const jdn = d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) -
-              Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
+  const jdn =
+    d +
+    Math.floor((153 * mm + 2) / 5) +
+    365 * yy +
+    Math.floor(yy / 4) -
+    Math.floor(yy / 100) +
+    Math.floor(yy / 400) -
+    32045;
 
   const l = jdn - 1948440 + 10632;
   const n = Math.floor((l - 1) / 10631);
   const l2 = l - 10631 * n + 354;
-  const j = (Math.floor((10985 - l2) / 5316)) * (Math.floor((50 * l2) / 17719)) +
-            (Math.floor(l2 / 5670)) * (Math.floor((43 * l2) / 15238));
-  const l3 = l2 - (Math.floor((30 - j) / 15)) * (Math.floor((17719 * j) / 50)) -
-             (Math.floor(j / 16)) * (Math.floor((15238 * j) / 43)) + 29;
+  const j =
+    Math.floor((10985 - l2) / 5316) * Math.floor((50 * l2) / 17719) +
+    Math.floor(l2 / 5670) * Math.floor((43 * l2) / 15238);
+  const l3 =
+    l2 -
+    Math.floor((30 - j) / 15) * Math.floor((17719 * j) / 50) -
+    Math.floor(j / 16) * Math.floor((15238 * j) / 43) +
+    29;
   const hijriMonthIndex = Math.floor((24 * l3) / 709) - 1;
   const hijriDay = l3 - Math.floor((709 * (hijriMonthIndex + 1)) / 24);
   const hijriYear = 30 * n + j - 30;
 
-  const monthIdx = Math.max(0, Math.min(11, hijriMonthIndex));
+  return {
+    day: Math.max(1, Math.min(30, hijriDay)),
+    monthIndex: Math.max(0, Math.min(11, hijriMonthIndex)),
+    year: hijriYear,
+  };
+}
+
+let cachedUmAlQuraFormatter: Intl.DateTimeFormat | null | undefined;
+
+function getUmAlQuraFormatter(): Intl.DateTimeFormat | null {
+  if (cachedUmAlQuraFormatter !== undefined) return cachedUmAlQuraFormatter;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura-nu-latn', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+    });
+    const resolved = fmt.resolvedOptions().calendar;
+    if (resolved && resolved.includes('islamic')) {
+      cachedUmAlQuraFormatter = fmt;
+      return fmt;
+    }
+  } catch {
+    // Fallback to tabular JDN below
+  }
+  cachedUmAlQuraFormatter = null;
+  return null;
+}
+
+/**
+ * Calculates precise Hijri date details synchronized with Umm al-Qura calendar
+ */
+export function getDetailedHijriDate(date: Date): HijriDateDetails {
+  const safeDate = toLocalNoon(date);
+  let day = 1;
+  let monthIdx = 0;
+  let hijriYear = 1448;
+
+  const fmt = getUmAlQuraFormatter();
+  let usedIntl = false;
+
+  if (fmt) {
+    try {
+      const parts = fmt.formatToParts(safeDate);
+      let dStr = '';
+      let mStr = '';
+      let yStr = '';
+      for (const p of parts) {
+        if (p.type === 'day') dStr = p.value;
+        else if (p.type === 'month') mStr = p.value;
+        else if (p.type === 'year') yStr = p.value;
+      }
+      const parsedDay = parseInt(dStr, 10);
+      const parsedMonth = parseInt(mStr, 10) - 1;
+      const parsedYear = parseInt(yStr, 10);
+      if (
+        Number.isFinite(parsedDay) &&
+        Number.isFinite(parsedMonth) &&
+        Number.isFinite(parsedYear) &&
+        parsedYear > 1300 &&
+        parsedYear < 1700
+      ) {
+        day = Math.max(1, Math.min(30, parsedDay));
+        monthIdx = Math.max(0, Math.min(11, parsedMonth));
+        hijriYear = parsedYear;
+        usedIntl = true;
+      }
+    } catch {
+      usedIntl = false;
+    }
+  }
+
+  if (!usedIntl) {
+    const tabular = getTabularHijriParts(safeDate);
+    day = tabular.day;
+    monthIdx = tabular.monthIndex;
+    hijriYear = tabular.year;
+  }
+
   const monthData = HIJRI_MONTHS[monthIdx];
-  const day = Math.max(1, Math.min(30, hijriDay));
 
   return {
     day,
@@ -264,43 +358,176 @@ export function getDetailedHijriDate(date: Date): HijriDateDetails {
   };
 }
 
+/**
+ * Converts a Hijri date to an approximate Gregorian noon Date via JDN
+ */
+function approximateGregorianFromHijri(hijriYear: number, hijriMonthIndex: number, hijriDay: number): Date {
+  const month1Based = hijriMonthIndex + 1;
+  const jdn =
+    Math.floor((11 * hijriYear + 3) / 30) +
+    354 * hijriYear +
+    30 * month1Based -
+    Math.floor((month1Based - 1) / 2) +
+    hijriDay +
+    1948440 -
+    385;
+
+  const l = jdn + 68569;
+  const n = Math.floor((4 * l) / 146097);
+  const l2 = l - Math.floor((146097 * n + 3) / 4);
+  const i = Math.floor((4000 * (l2 + 1)) / 1461001);
+  const l3 = l2 - Math.floor((1461 * i) / 4) + 31;
+  const j = Math.floor((80 * l3) / 2447);
+  const gDay = l3 - Math.floor((2447 * j) / 80);
+  const l4 = Math.floor(j / 11);
+  const gMonth = j + 2 - 12 * l4;
+  const gYear = 100 * (n - 49) + i + l4;
+
+  return new Date(gYear, gMonth - 1, gDay, 12, 0, 0);
+}
+
+/**
+ * Finds the exact Gregorian Date matching a specific Hijri (year, monthIndex, day)
+ */
+export function findGregorianForHijri(hijriYear: number, hijriMonthIndex: number, hijriDay: number): Date {
+  let cursor = approximateGregorianFromHijri(hijriYear, hijriMonthIndex, hijriDay);
+  const targetTotalMonths = hijriYear * 12 + hijriMonthIndex;
+
+  // Step until inside target Hijri month
+  for (let step = 0; step < 60; step++) {
+    const cur = getDetailedHijriDate(cursor);
+    const curTotalMonths = cur.year * 12 + cur.monthIndex;
+    if (curTotalMonths === targetTotalMonths) break;
+    const shift = curTotalMonths < targetTotalMonths ? 10 : -10;
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + shift, 12, 0, 0);
+  }
+
+  // Refine exact day within month (clamp if requested day is 30 in a 29-day month)
+  for (let step = 0; step < 35; step++) {
+    const cur = getDetailedHijriDate(cursor);
+    if (cur.year === hijriYear && cur.monthIndex === hijriMonthIndex) {
+      if (cur.day === hijriDay) return cursor;
+      const diff = hijriDay - cur.day;
+      const next = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + diff, 12, 0, 0);
+      const nextHijri = getDetailedHijriDate(next);
+      if (nextHijri.monthIndex !== hijriMonthIndex && hijriDay === 30) {
+        // Requested day 30 in a 29-day month; return last day of month
+        return new Date(next.getFullYear(), next.getMonth(), next.getDate() - 1, 12, 0, 0);
+      }
+      cursor = next;
+    } else {
+      const curTotalMonths = cur.year * 12 + cur.monthIndex;
+      const delta = curTotalMonths < targetTotalMonths ? 1 : -1;
+      cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + delta, 12, 0, 0);
+    }
+  }
+
+  return cursor;
+}
+
+export interface HijriMonthDayCell {
+  hijriDay: number;
+  gregorianDate: Date;
+  weekday: number; // 0 = Min .. 6 = Sab
+}
+
+/**
+ * Generates all exact days of a Hijri month aligned with true Gregorian dates and weekdays
+ */
+export function getHijriMonthDays(hijriYear: number, hijriMonthIndex: number): HijriMonthDayCell[] {
+  const dayOneGreg = findGregorianForHijri(hijriYear, hijriMonthIndex, 1);
+  const days: HijriMonthDayCell[] = [];
+
+  for (let i = 0; i < 31; i++) {
+    const g = new Date(dayOneGreg.getFullYear(), dayOneGreg.getMonth(), dayOneGreg.getDate() + i, 12, 0, 0);
+    const h = getDetailedHijriDate(g);
+    if (h.year !== hijriYear || h.monthIndex !== hijriMonthIndex) break;
+    days.push({
+      hijriDay: h.day,
+      gregorianDate: g,
+      weekday: g.getDay(),
+    });
+  }
+
+  return days;
+}
+
+export interface GregorianMonthDayCell {
+  gregorianDate: Date;
+  weekday: number; // 0 = Min .. 6 = Sab
+  hijri: HijriDateDetails;
+}
+
+/**
+ * Generates all exact days of a Gregorian month with corresponding Hijri dates
+ */
+export function getGregorianMonthDays(gregYear: number, gregMonthIndex: number): GregorianMonthDayCell[] {
+  const totalDays = new Date(gregYear, gregMonthIndex + 1, 0).getDate();
+  const days: GregorianMonthDayCell[] = [];
+
+  for (let d = 1; d <= totalDays; d++) {
+    const g = new Date(gregYear, gregMonthIndex, d, 12, 0, 0);
+    days.push({
+      gregorianDate: g,
+      weekday: g.getDay(),
+      hijri: getDetailedHijriDate(g),
+    });
+  }
+
+  return days;
+}
+
 export interface UpcomingEventInfo extends IslamicEvent {
   daysLeft: number;
   isToday: boolean;
   isTomorrow: boolean;
+  gregorianDate?: Date;
 }
 
 /**
- * Calculates days remaining until each major Islamic event
+ * Calculates exact days remaining and exact Gregorian date until each major Islamic event
  */
-export function getUpcomingIslamicEvents(currentHijri: HijriDateDetails): UpcomingEventInfo[] {
-  // Approximate total days from start of year to a given day in hijri
-  const getDayOfYear = (monthIdx: number, day: number): number => {
-    let sum = 0;
-    for (let i = 0; i < monthIdx; i++) {
-      sum += HIJRI_MONTHS[i].days;
-    }
-    return sum + day;
-  };
-
-  const currentDayOfYear = getDayOfYear(currentHijri.monthIndex, currentHijri.day);
-  const totalDaysInHijriYear = 354;
+export function getUpcomingIslamicEvents(
+  currentHijri: HijriDateDetails,
+  referenceDate: Date = new Date()
+): UpcomingEventInfo[] {
+  const todayNoon = toLocalNoon(referenceDate);
+  const msPerDay = 24 * 60 * 60 * 1000;
 
   const results: UpcomingEventInfo[] = MAJOR_ISLAMIC_EVENTS.map((event) => {
-    const eventDayOfYear = getDayOfYear(event.hijriMonthIndex, event.hijriDay);
-    let diff = eventDayOfYear - currentDayOfYear;
-    if (diff < 0) {
-      diff += totalDaysInHijriYear;
+    // Check current Hijri year first; if already passed, use next Hijri year
+    let targetYear = currentHijri.year;
+    if (
+      event.hijriMonthIndex < currentHijri.monthIndex ||
+      (event.hijriMonthIndex === currentHijri.monthIndex && event.hijriDay < currentHijri.day)
+    ) {
+      targetYear = currentHijri.year + 1;
     }
+
+    const eventGreg = findGregorianForHijri(targetYear, event.hijriMonthIndex, event.hijriDay);
+    let diff = Math.round((eventGreg.getTime() - todayNoon.getTime()) / msPerDay);
+
+    if (diff < 0) {
+      const nextYearGreg = findGregorianForHijri(targetYear + 1, event.hijriMonthIndex, event.hijriDay);
+      diff = Math.round((nextYearGreg.getTime() - todayNoon.getTime()) / msPerDay);
+      return {
+        ...event,
+        daysLeft: Math.max(0, diff),
+        isToday: diff === 0,
+        isTomorrow: diff === 1,
+        gregorianDate: nextYearGreg,
+      };
+    }
+
     return {
       ...event,
       daysLeft: diff,
       isToday: diff === 0,
       isTomorrow: diff === 1,
+      gregorianDate: eventGreg,
     };
   });
 
-  // Sort by closest upcoming
   results.sort((a, b) => a.daysLeft - b.daysLeft);
   return results;
 }
@@ -308,8 +535,10 @@ export function getUpcomingIslamicEvents(currentHijri: HijriDateDetails): Upcomi
 /**
  * Checks if there is any major Islamic event happening tomorrow (1 day before)
  */
-export function getTomorrowIslamicEvents(currentHijri: HijriDateDetails): UpcomingEventInfo[] {
-  const events = getUpcomingIslamicEvents(currentHijri);
+export function getTomorrowIslamicEvents(
+  currentHijri: HijriDateDetails,
+  referenceDate: Date = new Date()
+): UpcomingEventInfo[] {
+  const events = getUpcomingIslamicEvents(currentHijri, referenceDate);
   return events.filter((e) => e.isTomorrow);
 }
-

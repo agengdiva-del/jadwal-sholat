@@ -210,7 +210,7 @@ class AudioEngine {
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title,
-          artist: subtitle || 'Demi Waktu — Pengingat Sholat',
+          artist: subtitle || 'elArjawy Sholat — Pengingat Sholat',
           album: 'Adzan & Pengingat Ibadah',
           artwork: [
             { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -289,7 +289,7 @@ class AudioEngine {
       this.triggerVibration();
     }
 
-    const mediaTitle = options?.metadata?.title || 'Adzan Demi Waktu';
+    const mediaTitle = options?.metadata?.title || 'Adzan elArjawy Sholat';
     const mediaSubtitle = options?.metadata?.subtitle || 'Waktu Sholat Telah Tiba';
     this.setLockScreenMediaSession(mediaTitle, mediaSubtitle);
 

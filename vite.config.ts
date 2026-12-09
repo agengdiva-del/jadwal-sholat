@@ -14,9 +14,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'Demi Waktu - Pengingat Sholat & Amalan Istiqomah',
-          short_name: 'Demi Waktu',
-          description: 'Aplikasi jadwal sholat presisi, pengingat adzan otomatis, kompas arah kiblat, dan tracker amalan istiqomah yang ramah baterai.',
+          name: 'elArjawy Sholat - Pengingat Sholat & Amalan Istiqomah',
+          short_name: 'elArjawy Sholat',
+          description: 'Aplikasi jadwal sholat presisi, pengingat adzan otomatis, kalender Hijriah & Masehi, kisah teladan, dan tracker amalan istiqomah yang ramah baterai.',
           theme_color: '#064e3b',
           background_color: '#022c22',
           display: 'standalone',

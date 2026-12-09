@@ -40,7 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div>
             <div className="flex items-center gap-1.5">
               <h1 className="text-base font-extrabold tracking-tight text-white leading-none">
-                Demi Waktu
+                elArjawy Sholat
               </h1>
               {isOffline && (
                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">

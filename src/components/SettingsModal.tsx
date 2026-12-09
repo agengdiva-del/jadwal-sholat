@@ -102,7 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         () => setPlayingTestId(null),
         {
           customAudioId,
-          metadata: { title: title || 'Tes Suara Adzan', subtitle: 'Demi Waktu' },
+          metadata: { title: title || 'Tes Suara Adzan', subtitle: 'elArjawy Sholat' },
           vibrate: settings.vibrationEnabled,
         }
       );

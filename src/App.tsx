@@ -238,7 +238,7 @@ export default function App() {
                   customAudioId: alertConfig.customAudioId,
                   metadata: {
                     title: `Adzan ${prayerLabel} (${prayerTime} WIB)`,
-                    subtitle: `Demi Waktu • ${city.name}`,
+                    subtitle: `elArjawy Sholat • ${city.name}`,
                   },
                   vibrate: settings.vibrationEnabled,
                 }
@@ -295,7 +295,7 @@ export default function App() {
         const eventKey = `early_event_${todayDateStr}`;
         if (!triggeredPrayersRef.current.has(eventKey)) {
           const hijri = getDetailedHijriDate(now);
-          const tomorrowEvents = getTomorrowIslamicEvents(hijri);
+          const tomorrowEvents = getTomorrowIslamicEvents(hijri, now);
           if (tomorrowEvents.length > 0) {
             triggeredPrayersRef.current.add(eventKey);
             const firstEv = tomorrowEvents[0];
@@ -394,7 +394,7 @@ export default function App() {
         () => setIsPlayingPreview(false),
         {
           customAudioId,
-          metadata: { title: label || 'Pratinjau Suara Adzan', subtitle: 'Demi Waktu' },
+          metadata: { title: label || 'Pratinjau Suara Adzan', subtitle: 'elArjawy Sholat' },
           vibrate: settings.vibrationEnabled,
         }
       );
@@ -412,7 +412,7 @@ export default function App() {
     setTimeout(() => {
       if (!settings.muteAll && settings.soundOnReminder) {
         audioEngine.playSound('soft_chime', undefined, {
-          metadata: { title: 'Pengingat Ulang Sholat', subtitle: 'Demi Waktu' },
+          metadata: { title: 'Pengingat Ulang Sholat', subtitle: 'elArjawy Sholat' },
         });
       }
     }, 5 * 60 * 1000);
@@ -475,7 +475,7 @@ export default function App() {
           customAudioId: cfg.customAudioId,
           metadata: {
             title: `Tes Adzan ${nextPrayer.displayName} (${timeStr})`,
-            subtitle: `Demi Waktu • ${city.name}`,
+            subtitle: `elArjawy Sholat • ${city.name}`,
           },
           vibrate: settings.vibrationEnabled,
         }
@@ -555,7 +555,7 @@ export default function App() {
               <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white text-xs font-bold">
                 🕌
               </div>
-              <h1 className="text-sm font-extrabold text-white">Demi Waktu</h1>
+              <h1 className="text-sm font-extrabold text-white">elArjawy Sholat</h1>
             </div>
 
             <div className="flex items-center gap-1.5">

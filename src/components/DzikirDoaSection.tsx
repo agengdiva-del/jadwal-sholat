@@ -1,17 +1,91 @@
-import React, { useState } from 'react';
-import { Copy, Check, RotateCcw, Volume2, Sparkles, Heart, BookOpen } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Copy, Check, RotateCcw, Sparkles, Heart, Award } from 'lucide-react';
 import { DOA_LIST, TASBIH_PRESETS, DoaItem } from '../data/doaDzikir';
 import { audioEngine } from '../utils/audioEngine';
 import { IslamicStarPattern, RubElHizbIcon, IslamicArchBorder } from './IslamicOrnaments';
+
+const BASE_TASBIH_MILESTONES = [
+  33, 66, 99,
+  100, 200, 300, 400, 500, 600, 700, 800, 900,
+  1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000,
+];
+
+function isTasbihMilestone(count: number): boolean {
+  if (count <= 0) return false;
+  if (count === 33 || count === 66 || count === 99) return true;
+  if (count >= 100 && count <= 900 && count % 100 === 0) return true;
+  if (count >= 1000 && count % 1000 === 0) return true;
+  return false;
+}
+
+function getNextTasbihMilestone(count: number): number {
+  for (const m of BASE_TASBIH_MILESTONES) {
+    if (m > count) return m;
+  }
+  return Math.floor(count / 1000 + 1) * 1000;
+}
+
+function getLastReachedMilestone(count: number): number | null {
+  if (count < 33) return null;
+  if (count >= 1000) return Math.floor(count / 1000) * 1000;
+  for (let i = BASE_TASBIH_MILESTONES.length - 1; i >= 0; i--) {
+    if (BASE_TASBIH_MILESTONES[i] <= count) return BASE_TASBIH_MILESTONES[i];
+  }
+  return null;
+}
+
+const TASBIH_COUNT_STORAGE_KEY = 'demi_waktu_tasbih_count';
+const TASBIH_PRESET_STORAGE_KEY = 'demi_waktu_tasbih_preset';
 
 export const DzikirDoaSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'doa_adzan' | 'dzikir_sholat' | 'tasbih'>('doa_adzan');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Digital Tasbih state
-  const [selectedPreset, setSelectedPreset] = useState(TASBIH_PRESETS[0]);
-  const [tasbihCount, setTasbihCount] = useState<number>(0);
-  const [tasbihLaps, setTasbihLaps] = useState<number>(0);
+  // Digital Tasbih state (unlimited counter with milestone markers)
+  const [selectedPreset, setSelectedPreset] = useState(() => {
+    try {
+      const savedId = localStorage.getItem(TASBIH_PRESET_STORAGE_KEY);
+      return TASBIH_PRESETS.find((p) => p.id === savedId) || TASBIH_PRESETS[0];
+    } catch {
+      return TASBIH_PRESETS[0];
+    }
+  });
+  const [tasbihCount, setTasbihCount] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem(TASBIH_COUNT_STORAGE_KEY);
+      const parsed = raw ? parseInt(raw, 10) : 0;
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const nextMilestoneRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TASBIH_COUNT_STORAGE_KEY, String(tasbihCount));
+    } catch {
+      // ignore storage errors
+    }
+  }, [tasbihCount]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TASBIH_PRESET_STORAGE_KEY, selectedPreset.id);
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedPreset]);
+
+  useEffect(() => {
+    if (activeTab === 'tasbih' && nextMilestoneRef.current) {
+      nextMilestoneRef.current.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [tasbihCount, activeTab]);
 
   const handleCopy = (item: DoaItem) => {
     const textToCopy = `${item.title}\n\n${item.arabic}\n\nLatin: ${item.latin}\n\nArtinya: "${item.translation}"\n\n(${item.source || ''})`;
@@ -21,22 +95,31 @@ export const DzikirDoaSection: React.FC = () => {
   };
 
   const handleTasbihClick = () => {
-    audioEngine.triggerVibration([30]);
     const nextCount = tasbihCount + 1;
-    if (nextCount >= selectedPreset.target) {
-      setTasbihCount(0);
-      setTasbihLaps((prev) => prev + 1);
-      audioEngine.triggerVibration([80, 50, 150]); // celebration pattern
+    setTasbihCount(nextCount);
+
+    if (isTasbihMilestone(nextCount)) {
+      audioEngine.triggerVibration([90, 55, 160]);
     } else {
-      setTasbihCount(nextCount);
+      audioEngine.triggerVibration([25]);
     }
   };
 
   const handleResetTasbih = () => {
     setTasbihCount(0);
-    setTasbihLaps(0);
     audioEngine.triggerVibration([40]);
   };
+
+  const nextMilestone = getNextTasbihMilestone(tasbihCount);
+  const lastMilestone = getLastReachedMilestone(tasbihCount);
+  const isAtMilestone = isTasbihMilestone(tasbihCount);
+
+  // Build visible milestone strip including 11,000+ dynamically as user continues past 10,000
+  const visibleMilestones = [...BASE_TASBIH_MILESTONES];
+  const dynamicCeiling = Math.max(10000, Math.floor(tasbihCount / 1000 + 2) * 1000);
+  for (let m = 11000; m <= dynamicCeiling; m += 1000) {
+    visibleMilestones.push(m);
+  }
 
   const doaAdzanItems = DOA_LIST.filter((d) => d.category === 'adzan');
   const dzikirSholatItems = DOA_LIST.filter((d) => d.category === 'sholat' || d.category === 'pagi_petang');
@@ -202,20 +285,17 @@ export const DzikirDoaSection: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: DIGITAL TASBIH COUNTER */}
+      {/* TAB 3: DIGITAL TASBIH COUNTER (TANPA BATAS + TANDA MILESTONE) */}
       {activeTab === 'tasbih' && (
-        <div className="relative overflow-hidden p-5 rounded-3xl bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 border border-emerald-500/50 text-center space-y-4 shadow-2xl text-white">
+        <div className="relative overflow-hidden p-5 rounded-3xl bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 border border-emerald-500/50 text-center space-y-3.5 shadow-2xl text-white">
           <IslamicStarPattern opacity={0.08} />
 
-          {/* Preset Selector */}
+          {/* Preset Selector (switching dzikir text keeps current unlimited count) */}
           <div className="relative z-10 flex gap-1.5 overflow-x-auto no-scrollbar py-1">
             {TASBIH_PRESETS.map((preset) => (
               <button
                 key={preset.id}
-                onClick={() => {
-                  setSelectedPreset(preset);
-                  setTasbihCount(0);
-                }}
+                onClick={() => setSelectedPreset(preset)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition active:scale-95 ${
                   selectedPreset.id === preset.id
                     ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-stone-950 font-bold shadow-md'
@@ -228,40 +308,98 @@ export const DzikirDoaSection: React.FC = () => {
           </div>
 
           {/* Arabic phrase display */}
-          <div className="relative z-10 py-1">
+          <div className="relative z-10 py-0.5">
             <p className="font-arabic text-3xl text-emerald-300 mb-1" dir="rtl">
               {selectedPreset.arabic}
             </p>
             <p className="text-xs text-stone-300">
-              {selectedPreset.meaning} (Target: {selectedPreset.target}x)
+              {selectedPreset.meaning} • <span className="text-emerald-300 font-semibold">Tanpa Batas</span>
             </p>
           </div>
 
+          {/* Milestone Reached Notification Pill */}
+          {isAtMilestone && (
+            <div className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/60 text-amber-200 text-xs font-bold shadow-md animate-pulse">
+              <Award className="w-3.5 h-3.5 text-amber-300" />
+              <span>Tanda Tercapai: {tasbihCount.toLocaleString('id-ID')}x</span>
+            </div>
+          )}
+
           {/* Big Tap Area Counter Button */}
-          <div className="relative z-10 py-2 flex flex-col items-center justify-center">
+          <div className="relative z-10 py-1.5 flex flex-col items-center justify-center">
             <button
               onClick={handleTasbihClick}
-              className="w-48 h-48 rounded-full bg-gradient-to-br from-emerald-600 via-teal-800 to-emerald-950 border-4 border-emerald-400/50 shadow-2xl shadow-emerald-950/80 flex flex-col items-center justify-center active:scale-95 transition-transform duration-75 select-none relative ring-4 ring-emerald-500/20"
+              className={`w-48 h-48 rounded-full bg-gradient-to-br from-emerald-600 via-teal-800 to-emerald-950 border-4 shadow-2xl shadow-emerald-950/80 flex flex-col items-center justify-center active:scale-95 transition-all duration-100 select-none relative ring-4 ${
+                isAtMilestone
+                  ? 'border-amber-300 ring-amber-400/40'
+                  : 'border-emerald-400/50 ring-emerald-500/20'
+              }`}
             >
-              <span className="font-mono text-5xl font-extrabold text-white tracking-tight drop-shadow-md">
-                {tasbihCount}
+              <span
+                className={`font-mono font-extrabold text-white tracking-tight drop-shadow-md ${
+                  tasbihCount >= 10000
+                    ? 'text-3xl'
+                    : tasbihCount >= 1000
+                    ? 'text-4xl'
+                    : 'text-5xl'
+                }`}
+              >
+                {tasbihCount.toLocaleString('id-ID')}
               </span>
-              <span className="text-xs uppercase tracking-widest text-emerald-200 mt-1 font-bold">
-                / {selectedPreset.target}
+              <span className="text-[11px] uppercase tracking-wider text-emerald-200 mt-1.5 font-bold">
+                Tanda: {nextMilestone.toLocaleString('id-ID')}x
               </span>
-              <span className="text-[10px] text-emerald-300 mt-1 uppercase font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30">
+              <span className="text-[10px] text-emerald-300 mt-1 uppercase font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30">
                 Ketuk Layar
               </span>
             </button>
           </div>
 
+          {/* Milestone Markers Strip: 33, 66, 99, 100..900, 1000..10000, dst */}
+          <div className="relative z-10 space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-stone-400 px-1">
+              <span>Penanda Dzikir</span>
+              <span className="text-emerald-300/90">33 • 66 • 99 • 100–900 • 1.000–10.000+</span>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1">
+              {visibleMilestones.map((m) => {
+                const reached = tasbihCount >= m;
+                const isExact = tasbihCount === m;
+                const isNext = m === nextMilestone;
+                return (
+                  <span
+                    key={m}
+                    ref={isNext ? nextMilestoneRef : null}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold whitespace-nowrap border transition ${
+                      isExact
+                        ? 'bg-amber-400 text-stone-950 border-amber-200 shadow-sm scale-105'
+                        : reached
+                        ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50'
+                        : isNext
+                        ? 'bg-teal-900/80 text-white border-emerald-400/70'
+                        : 'bg-black/40 text-stone-400 border-stone-800'
+                    }`}
+                  >
+                    {reached ? '✓ ' : ''}
+                    {m.toLocaleString('id-ID')}
+                  </span>
+                );
+              })}
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap bg-black/30 text-stone-400 border border-stone-800">
+                dst...
+              </span>
+            </div>
+          </div>
+
           <IslamicArchBorder className="relative z-10 my-1" />
 
-          {/* Lap info and Reset */}
-          <div className="relative z-10 flex items-center justify-between px-3 pt-2 text-xs text-stone-300">
+          {/* Last Milestone & Reset */}
+          <div className="relative z-10 flex items-center justify-between px-2 pt-1 text-xs text-stone-300">
             <div>
-              <span>Putaran Selesai: </span>
-              <strong className="text-emerald-300 font-mono text-sm">{tasbihLaps}x</strong>
+              <span>Tanda Terakhir: </span>
+              <strong className="text-emerald-300 font-mono text-sm">
+                {lastMilestone ? `${lastMilestone.toLocaleString('id-ID')}x` : '-'}
+              </strong>
             </div>
             <button
               onClick={handleResetTasbih}

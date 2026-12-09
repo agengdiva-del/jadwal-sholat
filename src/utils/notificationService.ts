@@ -240,7 +240,7 @@ export function sendTestNotification(opts: NotificationDispatchOptions = {}) {
   const now = new Date();
   const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return dispatchRichNotification(
-    `🕌 Tes Notifikasi Demi Waktu (${timeStr})`,
+    `🕌 Tes Notifikasi elArjawy Sholat (${timeStr})`,
     'Notifikasi aktif di Banner, Layar Kunci, dan Suara. Peringatan adzan & amalan siap berjalan otomatis.',
     {
       ...opts,

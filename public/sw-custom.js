@@ -1,4 +1,4 @@
-// Custom Service Worker Extension for "Demi Waktu"
+// Custom Service Worker Extension for "elArjawy Sholat"
 // Handles Lock Screen Notifications, Heads-Up Banners, and Quick Action Buttons
 
 self.addEventListener('notificationclick', function (event) {
