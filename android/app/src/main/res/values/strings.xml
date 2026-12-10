@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">elArjawy Sholat</string>
+    <string name="title_activity_main">elArjawy Sholat</string>
+    <string name="package_name">com.elarjawy.sholat</string>
+    <string name="custom_url_scheme">com.elarjawy.sholat</string>
+</resources>

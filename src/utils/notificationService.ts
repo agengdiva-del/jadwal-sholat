@@ -1,5 +1,5 @@
 /**
- * Native OS Notification, Lock Screen Banner & Vibration Trigger for "Demi Waktu"
+ * Native OS Notification, Lock Screen Banner & Vibration Trigger for "elArjawy Sholat"
  * Dispatches rich notifications via Service Worker for Lock Screen & Heads-Up Banner display,
  * with quick action buttons and sound/vibration support.
  */
