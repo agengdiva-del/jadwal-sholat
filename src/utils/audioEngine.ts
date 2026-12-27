@@ -1,5 +1,5 @@
 /**
- * Audio Engine for "Demi Waktu"
+ * Audio Engine for "elArjawy Sholat"
  * Supports:
  * - Default recorded Adzan (or user-uploaded custom replacement for the Default Adzan)
  * - Per-prayer custom uploaded audio files stored reliably in IndexedDB

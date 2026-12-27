@@ -13,7 +13,14 @@ import {
   BellOff,
   Timer,
 } from 'lucide-react';
-import { NextPrayerInfo, PrayerTimesData, PrayerName } from '../utils/prayerEngine';
+import {
+  NextPrayerInfo,
+  PrayerTimesData,
+  PrayerName,
+  getTimezoneShortLabel,
+  CALCULATION_METHODS,
+  MADZHAB_OPTIONS,
+} from '../utils/prayerEngine';
 import { CityInfo } from '../data/cities';
 import { AppSettings } from '../hooks/useAppSettings';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -42,12 +49,6 @@ const MONTH_NAMES_ID = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 
-function getTimezoneLabel(tz?: string): string {
-  if (!tz) return 'WIB';
-  if (tz.includes('Makassar')) return 'WITA';
-  if (tz.includes('Jayapura')) return 'WIT';
-  return 'WIB';
-}
 
 export const CompactMainCard: React.FC<CompactMainCardProps> = ({
   nextPrayer,
@@ -73,7 +74,9 @@ export const CompactMainCard: React.FC<CompactMainCardProps> = ({
 
   const hijriDetails = getDetailedHijriDate(currentTime);
   const gregorianDateFull = `${WEEKDAY_NAMES_ID[currentTime.getDay()]}, ${currentTime.getDate()} ${MONTH_NAMES_ID[currentTime.getMonth()]} ${currentTime.getFullYear()} M`;
-  const tzLabel = getTimezoneLabel(city.timezone);
+  const tzLabel = getTimezoneShortLabel(city.timezone, currentTime);
+  const methodInfo = CALCULATION_METHODS[settings.calculationMethod || 'egypt'];
+  const madzhabInfo = MADZHAB_OPTIONS[settings.madzhab || 'shafii'];
 
   // Main 5 prayers list for the quick overview strip
   const mainPrayers: { key: PrayerName; label: string }[] = [
@@ -91,24 +94,24 @@ export const CompactMainCard: React.FC<CompactMainCardProps> = ({
 
       {/* 1. TOP BAR: APP BRAND, SALAM, AND QUICK CONTROLS */}
       <div className="relative z-10 flex items-center justify-between pb-2 border-b border-emerald-900/60">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shadow-sm border border-emerald-400/30">
-            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-              <path d="M12 2C10.5 4 8 7 8 10C8 12.21 9.79 14 12 14C14.21 14 16 12.21 16 10C16 7 13.5 4 12 2M12 16C7.58 16 4 18.24 4 21V22H20V21C20 18.24 16.42 16 12 16Z" />
-            </svg>
-          </div>
-          <div>
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/logo.png"
+            alt="elArjawy Sholat"
+            className="w-8 h-8 rounded-xl object-cover border border-amber-400/40 shadow-sm flex-shrink-0"
+          />
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="text-sm font-black tracking-tight text-white leading-none">
+              <h1 className="text-sm font-black tracking-tight text-white leading-none whitespace-nowrap">
                 elArjawy Sholat
               </h1>
               {isOffline && (
-                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
                   Offline
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-emerald-300/80 leading-tight">
+            <p className="text-[10px] text-emerald-300/80 leading-tight whitespace-nowrap">
               Assalamu&apos;alaikum
             </p>
           </div>
@@ -174,8 +177,8 @@ export const CompactMainCard: React.FC<CompactMainCardProps> = ({
         </div>
       </div>
 
-      {/* 2. CITY SELECTOR ROW */}
-      <div className="relative z-10 flex items-center justify-center pt-2">
+      {/* 2. CITY SELECTOR & ACTIVE METHOD ROW */}
+      <div className="relative z-10 flex flex-wrap items-center justify-center gap-1.5 pt-2">
         <button
           onClick={onOpenCitySelector}
           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-900/40 hover:bg-emerald-800/50 border border-emerald-600/40 text-emerald-200 text-[11px] font-semibold active:scale-95 transition max-w-full"
@@ -188,6 +191,15 @@ export const CompactMainCard: React.FC<CompactMainCardProps> = ({
           <span className="truncate">{city.name}</span>
           <span className="text-[9px] text-emerald-400 font-bold ml-0.5">Ubah</span>
         </button>
+
+        <span
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border border-emerald-800/50 text-[10px] font-semibold text-emerald-300/90"
+          title={`${methodInfo.name} • ${madzhabInfo.name}`}
+        >
+          <span>{methodInfo.shortName}</span>
+          <span className="text-emerald-600">•</span>
+          <span>{madzhabInfo.shortName}</span>
+        </span>
       </div>
 
       {/* 3. CENTERED LARGE REAL-TIME CLOCK -> SMALL COUNTDOWN -> MASEHI & HIJRI DATES */}

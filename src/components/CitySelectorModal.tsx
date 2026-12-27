@@ -7,7 +7,7 @@ interface CitySelectorModalProps {
   onClose: () => void;
   selectedCity: CityInfo;
   onSelectCity: (city: CityInfo) => void;
-  onUseGPS: () => Promise<void>;
+  onUseGPS: () => Promise<boolean>;
   isLocatingGPS: boolean;
   gpsActive: boolean;
 }
@@ -22,6 +22,7 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
   gpsActive,
 }) => {
   const [search, setSearch] = useState('');
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -44,7 +45,10 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
             <h3 className="text-base font-bold text-white">Pilih Lokasi & Kota</h3>
           </div>
           <button
-            onClick={onClose}
+            onClick={() => {
+              setGpsError(null);
+              onClose();
+            }}
             className="p-1.5 rounded-full text-stone-400 hover:text-white hover:bg-stone-800 transition"
           >
             <X className="w-5 h-5" />
@@ -52,11 +56,16 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
         </div>
 
         {/* GPS Button */}
-        <div className="p-4 pb-2">
+        <div className="p-4 pb-2 space-y-2">
           <button
             onClick={async () => {
-              await onUseGPS();
-              onClose();
+              setGpsError(null);
+              const ok = await onUseGPS();
+              if (ok) {
+                onClose();
+              } else {
+                setGpsError('Gagal mendeteksi lokasi GPS. Pastikan izin lokasi aktif atau pilih kota di bawah.');
+              }
             }}
             disabled={isLocatingGPS}
             className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-semibold text-sm transition active:scale-95 ${
@@ -77,6 +86,12 @@ export const CitySelectorModal: React.FC<CitySelectorModalProps> = ({
               </>
             )}
           </button>
+
+          {gpsError && (
+            <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+              {gpsError}
+            </p>
+          )}
         </div>
 
         {/* Search Bar */}

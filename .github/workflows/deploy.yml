@@ -23,6 +23,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
       - name: Setup Java JDK 21
         uses: actions/setup-java@v4
@@ -30,14 +31,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK Licenses
+      - name: Install Android SDK Platform 35 & Build Tools
         run: |
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          fi
+          SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -52,16 +56,23 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Verify bundled assets (logo & default adzan audio)
+        run: |
+          test -f android/app/src/main/assets/public/logo.png
+          ls -la android/app/src/main/assets/public/assets/aistudio/
+          ls -la android/app/src/main/res/mipmap-xxxhdpi/
+
       - name: Build Android Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Prepare APK file
         run: |
           mkdir -p apk-output
           cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/elArjawy-Sholat.apk
+          ls -lh apk-output/elArjawy-Sholat.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
@@ -77,13 +88,12 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: elArjawy Sholat v1.0.${{ github.run_number }}
           body: |
-            Build APK otomatis untuk aplikasi **elArjawy Sholat**.
+            Build APK otomatis untuk aplikasi **elArjawy Sholat** (Metode Mesir • Madzhab Syafi'i).
 
             Cara Install:
             1. Unduh file `elArjawy-Sholat.apk` di bawah ini.
             2. Buka file di HP Android Anda dan izinkan pemasangan dari sumber tidak dikenal jika diminta.
           files: apk-output/elArjawy-Sholat.apk
-          make_latest: true
-          overwrite_files: true
+          make_latest: 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

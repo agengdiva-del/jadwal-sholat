@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -29,8 +30,16 @@
 }
 
 /* AMOLED true black style for battery saving */
-.theme-amoled {
+.theme-amoled,
+.theme-amoled body {
   background-color: #000000 !important;
+}
+
+/* Soft light theme canvas */
+.theme-light,
+.theme-light body {
+  background-color: #eef4f1 !important;
+  color: #0c0a09;
 }
 
 /* Compass animations */

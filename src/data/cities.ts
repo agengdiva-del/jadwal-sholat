@@ -69,7 +69,21 @@ export const POPULAR_CITIES: CityInfo[] = [
   { id: 'sin', name: 'Singapura', province: 'Singapura', country: 'Singapura', latitude: 1.3521, longitude: 103.8198, timezone: 'Asia/Singapore' },
   { id: 'bwn', name: 'Bandar Seri Begawan', province: 'Brunei-Muara', country: 'Brunei', latitude: 4.9031, longitude: 114.9398, timezone: 'Asia/Brunei' },
   { id: 'ist', name: 'Istanbul', province: 'Istanbul', country: 'Turki', latitude: 41.0082, longitude: 28.9784, timezone: 'Europe/Istanbul' },
+  // Mesir (Egypt)
   { id: 'cai', name: 'Kairo', province: 'Kairo', country: 'Mesir', latitude: 30.0444, longitude: 31.2357, timezone: 'Africa/Cairo' },
+  { id: 'gza', name: 'Giza', province: 'Giza', country: 'Mesir', latitude: 30.0131, longitude: 31.2089, timezone: 'Africa/Cairo' },
+  { id: 'alx', name: 'Alexandria (Iskandariyah)', province: 'Alexandria', country: 'Mesir', latitude: 31.2001, longitude: 29.9187, timezone: 'Africa/Cairo' },
+  { id: 'tnt_eg', name: 'Tanta', province: 'Gharbia', country: 'Mesir', latitude: 30.7865, longitude: 31.0004, timezone: 'Africa/Cairo' },
+  { id: 'mns', name: 'Mansoura', province: 'Dakahlia', country: 'Mesir', latitude: 31.0409, longitude: 31.3785, timezone: 'Africa/Cairo' },
+  { id: 'zgz', name: 'Zagazig', province: 'Sharqia', country: 'Mesir', latitude: 30.5877, longitude: 31.5020, timezone: 'Africa/Cairo' },
+  { id: 'dmn', name: 'Damanhur', province: 'Beheira', country: 'Mesir', latitude: 31.0341, longitude: 30.4682, timezone: 'Africa/Cairo' },
+  { id: 'asy', name: 'Asyut', province: 'Asyut', country: 'Mesir', latitude: 27.1809, longitude: 31.1837, timezone: 'Africa/Cairo' },
+  { id: 'lxr', name: 'Luxor', province: 'Luxor', country: 'Mesir', latitude: 25.6872, longitude: 32.6396, timezone: 'Africa/Cairo' },
+  { id: 'asw', name: 'Aswan', province: 'Aswan', country: 'Mesir', latitude: 24.0889, longitude: 32.8998, timezone: 'Africa/Cairo' },
+  { id: 'psd', name: 'Port Said', province: 'Port Said', country: 'Mesir', latitude: 31.2653, longitude: 32.3019, timezone: 'Africa/Cairo' },
+  { id: 'suz', name: 'Suez', province: 'Suez', country: 'Mesir', latitude: 29.9668, longitude: 32.5498, timezone: 'Africa/Cairo' },
+
+  // Kota-Kota Internasional Lainnya
   { id: 'lon', name: 'London', province: 'Greater London', country: 'Inggris', latitude: 51.5074, longitude: -0.1278, timezone: 'Europe/London' },
   { id: 'tky', name: 'Tokyo', province: 'Tokyo', country: 'Jepang', latitude: 35.6762, longitude: 139.6503, timezone: 'Asia/Tokyo' },
 ];

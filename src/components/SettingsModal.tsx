@@ -21,10 +21,16 @@ import {
 import { AppSettings, PrayerAlertConfig } from '../hooks/useAppSettings';
 import { AdzanSoundType, audioEngine } from '../utils/audioEngine';
 import { CustomAudioFile, formatAudioSize } from '../utils/audioStorage';
-import { PrayerName, PRAYER_DISPLAY_NAMES } from '../utils/prayerEngine';
+import {
+  PrayerName,
+  PRAYER_DISPLAY_NAMES,
+  CALCULATION_METHODS,
+  MADZHAB_OPTIONS,
+  CalculationMethodId,
+  MadzhabId,
+} from '../utils/prayerEngine';
 import { requestNotificationPermission } from '../utils/notificationService';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { RubElHizbIcon } from './IslamicOrnaments';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -34,6 +40,7 @@ interface SettingsModalProps {
   onUpdatePrayerAlert: (prayer: PrayerName, updates: Partial<PrayerAlertConfig>) => void;
   onOpenWidgetGuide: () => void;
   onTestAllNotifications: () => void;
+  inline?: boolean;
 }
 
 const ALL_PRAYER_KEYS: PrayerName[] = [
@@ -54,6 +61,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdatePrayerAlert,
   onOpenWidgetGuide,
   onTestAllNotifications,
+  inline = false,
 }) => {
   const [playingTestId, setPlayingTestId] = useState<string | null>(null);
   const [customAudios, setCustomAudios] = useState<CustomAudioFile[]>(() =>
@@ -208,29 +216,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const defaultOverrideAudio = customAudios.find((a) => a.id === defaultOverrideId);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-md max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-stone-900 border border-emerald-500/40 shadow-2xl overflow-hidden text-stone-100">
+  const containerClass = inline
+    ? 'w-full flex flex-col rounded-3xl bg-stone-900 border border-emerald-500/35 shadow-xl overflow-hidden text-stone-100'
+    : 'w-full max-w-md max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-stone-900 border border-emerald-500/40 shadow-2xl overflow-hidden text-stone-100';
+
+  const innerContent = (
+      <div className={containerClass}>
         {/* Header */}
         <div className="flex items-center justify-between p-3.5 border-b border-stone-800 bg-emerald-950/40">
           <div className="flex items-center gap-2">
-            <RubElHizbIcon size={16} className="text-emerald-400" />
-            <h3 className="text-sm font-bold text-white">Pengaturan Aplikasi</h3>
+            <img
+              src="/logo.png"
+              alt="elArjawy Sholat"
+              className="w-6 h-6 rounded-lg object-cover border border-amber-400/40 flex-shrink-0"
+            />
+            <div>
+              <h3 className="text-sm font-bold text-white leading-none">Pengaturan Aplikasi</h3>
+              <p className="text-[10px] text-emerald-300/80 leading-tight mt-0.5">elArjawy Sholat • Madzhab Syafi&apos;i (Mesir)</p>
+            </div>
           </div>
-          <button
-            onClick={() => {
-              audioEngine.stopAll();
-              setPlayingTestId(null);
-              onClose();
-            }}
-            className="p-1 rounded-full text-stone-400 hover:text-white"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!inline && (
+            <button
+              onClick={() => {
+                audioEngine.stopAll();
+                setPlayingTestId(null);
+                onClose();
+              }}
+              className="p-1 rounded-full text-stone-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Grouped Settings List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-3.5 text-xs no-scrollbar">
+        <div className={`${inline ? 'p-3 space-y-3.5' : 'flex-1 overflow-y-auto p-3 space-y-3.5 no-scrollbar'} text-xs`}>
           {/* GROUP 1: TAMPILAN & HEMAT DAYA */}
           <div className="space-y-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 px-1">
@@ -282,6 +302,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }`}
                   />
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* GROUP 1B: METODE PERHITUNGAN & MADZHAB */}
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 px-1">
+              Metode Jadwal Sholat &amp; Madzhab
+            </span>
+
+            <div className="rounded-2xl bg-stone-950/80 border border-stone-800/80 overflow-hidden divide-y divide-stone-800/60">
+              <div className="p-2.5 space-y-1.5">
+                <span className="font-semibold text-stone-200 block">
+                  Otoritas Perhitungan (Metode Hisab)
+                </span>
+                <select
+                  value={settings.calculationMethod || 'egypt'}
+                  onChange={(e) =>
+                    onUpdateSettings({ calculationMethod: e.target.value as CalculationMethodId })
+                  }
+                  className="w-full bg-stone-900 border border-stone-700/80 rounded-xl px-2.5 py-2 text-xs text-emerald-200 font-semibold focus:outline-none focus:border-emerald-500"
+                >
+                  {(Object.keys(CALCULATION_METHODS) as CalculationMethodId[]).map((id) => (
+                    <option key={id} value={id}>
+                      {CALCULATION_METHODS[id].name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-emerald-300/80">
+                  {CALCULATION_METHODS[settings.calculationMethod || 'egypt'].description}
+                </p>
+              </div>
+
+              <div className="p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-stone-200">Madzhab Waktu Ashar</span>
+                  <div className="flex rounded-xl bg-stone-900 p-0.5 border border-stone-800">
+                    {(Object.keys(MADZHAB_OPTIONS) as MadzhabId[]).map((mId) => (
+                      <button
+                        key={mId}
+                        onClick={() => onUpdateSettings({ madzhab: mId })}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${
+                          (settings.madzhab || 'shafii') === mId
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {MADZHAB_OPTIONS[mId].shortName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[10px] text-stone-400">
+                  {MADZHAB_OPTIONS[settings.madzhab || 'shafii'].description}
+                </p>
               </div>
             </div>
           </div>
@@ -788,6 +863,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
+  );
+
+  if (inline) {
+    return innerContent;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-200">
+      {innerContent}
     </div>
   );
 };

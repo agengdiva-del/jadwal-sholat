@@ -67,7 +67,7 @@ async function dispatchRichNotification(
     body,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
-    tag: opts.tag || `demi-waktu-${Date.now()}`,
+    tag: opts.tag || `elarjawy-sholat-${Date.now()}`,
     requireInteraction: lockScreen,
     renotify: true,
     silent: !withSound,

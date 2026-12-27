@@ -24,6 +24,10 @@ import {
   PrayerTimesData,
   NextPrayerInfo,
   calculateAstronomicalPrayerTimes,
+  getTimeZoneOffsetHours,
+  getTimezoneShortLabel,
+  CalculationMethodId,
+  MadzhabId,
   PrayerName,
   ADZAN_PRAYERS,
   PRAYER_DISPLAY_NAMES,
@@ -65,16 +69,24 @@ export default function App() {
   const [isLocatingGPS, setIsLocatingGPS] = useState<boolean>(false);
 
   // Prayer data
-  const [prayers, setPrayers] = useState<PrayerTimesData>(() =>
-    calculateAstronomicalPrayerTimes(new Date(), DEFAULT_CITY.latitude, DEFAULT_CITY.longitude, 7)
-  );
+  const [prayers, setPrayers] = useState<PrayerTimesData>(() => {
+    const initialCity = settings.selectedCity || DEFAULT_CITY;
+    const now = new Date();
+    return calculateAstronomicalPrayerTimes(
+      now,
+      initialCity.latitude,
+      initialCity.longitude,
+      getTimeZoneOffsetHours(now, initialCity.timezone),
+      settings.calculationMethod || 'egypt',
+      settings.madzhab || 'shafii'
+    );
+  });
   const [nextPrayer, setNextPrayer] = useState<NextPrayerInfo>(() =>
     getNextPrayer(new Date(), prayers)
   );
 
   // Modals & Floating Widgets
   const [isCityModalOpen, setIsCityModalOpen] = useState(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isWidgetGuideOpen, setIsWidgetGuideOpen] = useState(false);
   const [isMiniWidgetOpen, setIsMiniWidgetOpen] = useState(false);
 
@@ -91,6 +103,7 @@ export default function App() {
   const [dismissNotifPrompt, setDismissNotifPrompt] = useState(false);
 
   const triggeredPrayersRef = useRef<Set<string>>(new Set());
+  const lastFetchedDateRef = useRef<string>('');
 
   // Unlock AudioContext on first tap & listen to Service Worker notification actions
   useEffect(() => {
@@ -146,23 +159,52 @@ export default function App() {
     };
   }, []);
 
-  // Fetch or calculate prayer times whenever city or date changes
-  const fetchPrayers = useCallback(async (targetDate: Date, targetCity: CityInfo) => {
-    try {
-      const data = await getPrayerTimes(targetDate, targetCity.latitude, targetCity.longitude, targetCity.timezone);
-      setPrayers(data);
-      setNextPrayer(getNextPrayer(targetDate, data));
-    } catch (err) {
-      console.warn('Error fetching prayer times, using offline formula', err);
-      const fallback = calculateAstronomicalPrayerTimes(targetDate, targetCity.latitude, targetCity.longitude);
-      setPrayers(fallback);
-      setNextPrayer(getNextPrayer(targetDate, fallback));
-    }
-  }, []);
+  // Fetch or calculate prayer times whenever city, date, method, or madzhab changes
+  const fetchPrayers = useCallback(
+    async (
+      targetDate: Date,
+      targetCity: CityInfo,
+      calculationMethod: CalculationMethodId = 'egypt',
+      madzhab: MadzhabId = 'shafii'
+    ) => {
+      try {
+        const data = await getPrayerTimes(
+          targetDate,
+          targetCity.latitude,
+          targetCity.longitude,
+          targetCity.timezone,
+          calculationMethod,
+          madzhab
+        );
+        setPrayers(data);
+        setNextPrayer(getNextPrayer(targetDate, data));
+      } catch (err) {
+        console.warn('Error fetching prayer times, using offline formula', err);
+        const fallback = calculateAstronomicalPrayerTimes(
+          targetDate,
+          targetCity.latitude,
+          targetCity.longitude,
+          getTimeZoneOffsetHours(targetDate, targetCity.timezone),
+          calculationMethod,
+          madzhab
+        );
+        setPrayers(fallback);
+        setNextPrayer(getNextPrayer(targetDate, fallback));
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    fetchPrayers(new Date(), city);
-  }, [city, fetchPrayers]);
+    const now = new Date();
+    lastFetchedDateRef.current = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    fetchPrayers(
+      now,
+      city,
+      settings.calculationMethod || 'egypt',
+      settings.madzhab || 'shafii'
+    );
+  }, [city, settings.calculationMethod, settings.madzhab, fetchPrayers]);
 
   // Battery-Conscious Clock Loop & Real-Time Adzan Checking
   useEffect(() => {
@@ -178,6 +220,17 @@ export default function App() {
       const pad = (n: number) => String(n).padStart(2, '0');
       const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
       const todayDateStr = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+
+      // Automatically refresh prayer times after midnight rollover
+      if (lastFetchedDateRef.current && lastFetchedDateRef.current !== todayDateStr) {
+        lastFetchedDateRef.current = todayDateStr;
+        fetchPrayers(
+          now,
+          city,
+          settings.calculationMethod || 'egypt',
+          settings.madzhab || 'shafii'
+        );
+      }
 
       const currentTotalMin = now.getHours() * 60 + now.getMinutes();
 
@@ -237,7 +290,7 @@ export default function App() {
                 {
                   customAudioId: alertConfig.customAudioId,
                   metadata: {
-                    title: `Adzan ${prayerLabel} (${prayerTime} WIB)`,
+                    title: `Adzan ${prayerLabel} (${prayerTime} ${getTimezoneShortLabel(city.timezone, now)})`,
                     subtitle: `elArjawy Sholat • ${city.name}`,
                   },
                   vibrate: settings.vibrationEnabled,
@@ -256,6 +309,7 @@ export default function App() {
               triggeredPrayersRef.current.add(earlyKey);
               const prayerLabel = PRAYER_DISPLAY_NAMES[prayerName];
               const shouldSound = !settings.muteAll && settings.soundOnReminder;
+              const tzLabel = getTimezoneShortLabel(city.timezone, now);
 
               if (settings.lockScreenNotification) {
                 sendEarlyPrayerNotification(prayerLabel, prayerTime, earlyMins, {
@@ -271,7 +325,7 @@ export default function App() {
                   type: 'early_prayer',
                   badge: `⏳ ${earlyMins} Menit Lagi`,
                   title: `Menuju Waktu Sholat ${prayerLabel}`,
-                  subtitle: `Bersiap berwudhu dan merapikan urusan. Waktu ${prayerLabel} masuk pukul ${prayerTime} WIB.`,
+                  subtitle: `Bersiap berwudhu dan merapikan urusan. Waktu ${prayerLabel} masuk pukul ${prayerTime} ${tzLabel}.`,
                   timeStr: prayerTime,
                 });
               }
@@ -280,7 +334,7 @@ export default function App() {
                 audioEngine.playSound('soft_chime', undefined, {
                   metadata: {
                     title: `${earlyMins} Menit Menuju ${prayerLabel}`,
-                    subtitle: `Pukul ${prayerTime} WIB • ${city.name}`,
+                    subtitle: `Pukul ${prayerTime} ${tzLabel} • ${city.name}`,
                   },
                   vibrate: settings.vibrationEnabled,
                 });
@@ -381,7 +435,7 @@ export default function App() {
       clearInterval(timerId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [prayers, city, settings]);
+  }, [prayers, city, settings, fetchPrayers]);
 
   const handlePreviewSound = (type: AdzanSoundType, customAudioId?: string, label?: string) => {
     if (isPlayingPreview) {
@@ -483,54 +537,64 @@ export default function App() {
     }
   };
 
-  const handleUseGPS = async () => {
-    if (!navigator.geolocation) {
-      alert('Perangkat Anda tidak mendukung fitur Geolocation GPS.');
-      return;
-    }
-
-    setIsLocatingGPS(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setIsLocatingGPS(false);
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-
-        let closestCity = DEFAULT_CITY;
-        let minDistance = Infinity;
-
-        POPULAR_CITIES.forEach((c) => {
-          const d = Math.hypot(c.latitude - lat, c.longitude - lng);
-          if (d < minDistance) {
-            minDistance = d;
-            closestCity = c;
-          }
+  const handleUseGPS = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) {
+        setActiveReminder({
+          id: `gps_unsupported_${Date.now()}`,
+          type: 'test',
+          badge: '📍 GPS Tidak Tersedia',
+          title: 'Perangkat tidak mendukung GPS',
+          subtitle: 'Silakan pilih kota Anda secara manual dari daftar lokasi.',
         });
+        resolve(false);
+        return;
+      }
 
-        const gpsCity: CityInfo = {
-          id: 'gps-current',
-          name: `GPS: ${closestCity.name}`,
-          province: closestCity.province,
-          country: closestCity.country,
-          latitude: lat,
-          longitude: lng,
-          timezone: closestCity.timezone,
-        };
+      setIsLocatingGPS(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setIsLocatingGPS(false);
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
 
-        setCity(gpsCity);
-        setGpsActive(true);
-        updateSettings({
-          locationMode: 'gps',
-          selectedCity: gpsCity,
-        });
-      },
-      (err) => {
-        setIsLocatingGPS(false);
-        console.warn('Geolocation error:', err);
-        alert('Gagal mendapatkan lokasi GPS. Pastikan izin lokasi aktif.');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+          let closestCity = DEFAULT_CITY;
+          let minDistance = Infinity;
+
+          POPULAR_CITIES.forEach((c) => {
+            const d = Math.hypot(c.latitude - lat, c.longitude - lng);
+            if (d < minDistance) {
+              minDistance = d;
+              closestCity = c;
+            }
+          });
+
+          const gpsCity: CityInfo = {
+            id: 'gps-current',
+            name: `GPS: ${closestCity.name}`,
+            province: closestCity.province,
+            country: closestCity.country,
+            latitude: lat,
+            longitude: lng,
+            timezone: closestCity.timezone,
+          };
+
+          setCity(gpsCity);
+          setGpsActive(true);
+          updateSettings({
+            locationMode: 'gps',
+            selectedCity: gpsCity,
+          });
+          resolve(true);
+        },
+        (err) => {
+          setIsLocatingGPS(false);
+          console.warn('Geolocation error:', err);
+          resolve(false);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    });
   };
 
   const handleSelectCity = (newCity: CityInfo) => {
@@ -546,23 +610,25 @@ export default function App() {
   const contextualSunnah = getContextualSunnahPractices(currentTime, hijriDateDetails.day, prayers);
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col font-sans transition-colors pb-20 selection:bg-emerald-500 selection:text-stone-950">
-      {/* Top Bar for secondary tabs (Calendar, Istiqomah, Qibla, Settings) */}
-      {activeTab !== 'schedule' && (
-        <header className="sticky top-0 z-30 w-full px-3 py-2 backdrop-blur-md bg-stone-950/85 border-b border-emerald-950/80">
+    <div className="min-h-screen bg-[#eef4f1] text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col font-sans transition-colors pb-20 selection:bg-emerald-500 selection:text-stone-950">
+      {/* Top Bar for secondary tabs (Calendar, Istiqomah, Stories) */}
+      {activeTab !== 'schedule' && activeTab !== 'settings' && (
+        <header className="sticky top-0 z-30 w-full px-3 py-2 backdrop-blur-md bg-white/90 dark:bg-stone-950/85 border-b border-emerald-200 dark:border-emerald-950/80 transition-colors">
           <div className="max-w-md mx-auto flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white text-xs font-bold">
-                🕌
-              </div>
-              <h1 className="text-sm font-extrabold text-white">elArjawy Sholat</h1>
+              <img
+                src="/logo.png"
+                alt="elArjawy Sholat"
+                className="w-6 h-6 rounded-lg object-cover border border-amber-400/40 flex-shrink-0"
+              />
+              <h1 className="text-sm font-extrabold text-emerald-950 dark:text-white whitespace-nowrap">elArjawy Sholat</h1>
             </div>
 
             <div className="flex items-center gap-1.5">
               <button
                 onClick={toggleMuteAll}
                 className={`p-1.5 rounded-lg transition ${
-                  settings.muteAll ? 'bg-red-500/20 text-red-400' : 'text-stone-400 hover:text-emerald-400'
+                  settings.muteAll ? 'bg-red-500/20 text-red-500 dark:text-red-400' : 'text-stone-500 dark:text-stone-400 hover:text-emerald-600 dark:hover:text-emerald-400'
                 }`}
                 title={settings.muteAll ? 'Suara Dibisukan' : 'Suara Aktif'}
               >
@@ -572,7 +638,7 @@ export default function App() {
               <button
                 onClick={() => updateSettings({ batterySaver: !settings.batterySaver })}
                 className={`p-1.5 rounded-lg transition ${
-                  settings.batterySaver ? 'bg-amber-500/20 text-amber-300' : 'text-stone-400'
+                  settings.batterySaver ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300' : 'text-stone-500 dark:text-stone-400'
                 }`}
                 title="Hemat Baterai"
               >
@@ -588,6 +654,7 @@ export default function App() {
         ringingPrayer={ringingPrayer}
         ringingTime={ringingTime}
         ringingAudioLabel={ringingAudioLabel}
+        timezoneLabel={getTimezoneShortLabel(city.timezone, currentTime)}
         activeReminder={activeReminder}
         onStopAdzan={handleStopAdzan}
         onSnooze={handleSnooze}
@@ -696,6 +763,7 @@ export default function App() {
                   prayers={prayers}
                   nextPrayer={nextPrayer}
                   settings={settings}
+                  timezoneLabel={getTimezoneShortLabel(city.timezone, currentTime)}
                   onUpdateAlert={(prayerName, updates) => setPrayerAlert(prayerName, updates)}
                   onPreviewSound={handlePreviewSound}
                   isPlayingPreview={isPlayingPreview}
@@ -747,12 +815,13 @@ export default function App() {
         )}
 
         {/* ======================================================== */}
-        {/* TAB 5: PENGATURAN                                        */}
+        {/* TAB 5: PENGATURAN (Inline view above BottomNav)          */}
         {/* ======================================================== */}
         {activeTab === 'settings' && (
           <div className="animate-in fade-in duration-150">
             <SettingsModal
               isOpen={true}
+              inline={true}
               onClose={() => setActiveTab('schedule')}
               settings={settings}
               onUpdateSettings={updateSettings}
@@ -789,18 +858,6 @@ export default function App() {
         isLocatingGPS={isLocatingGPS}
         gpsActive={gpsActive}
       />
-
-      {isSettingsModalOpen && (
-        <SettingsModal
-          isOpen={isSettingsModalOpen}
-          onClose={() => setIsSettingsModalOpen(false)}
-          settings={settings}
-          onUpdateSettings={updateSettings}
-          onUpdatePrayerAlert={setPrayerAlert}
-          onOpenWidgetGuide={() => setIsWidgetGuideOpen(true)}
-          onTestAllNotifications={handleTestAllNotifications}
-        />
-      )}
 
       <WidgetGuideModal
         isOpen={isWidgetGuideOpen}

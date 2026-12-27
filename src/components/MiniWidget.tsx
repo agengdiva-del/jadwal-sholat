@@ -27,9 +27,11 @@ export const MiniWidgetFloating: React.FC<MiniWidgetFloatingProps> = ({
       <div className="flex items-center justify-between p-2.5 px-3.5 rounded-2xl bg-stone-900/95 dark:bg-black/95 border border-emerald-500/50 shadow-2xl shadow-emerald-950/80 backdrop-blur-md text-stone-100">
         {/* Left: Next Prayer & Countdown */}
         <div className="flex items-center gap-2.5 cursor-pointer" onClick={onExpand}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center font-bold text-xs">
-            🕌
-          </div>
+          <img
+            src="/logo.png"
+            alt="elArjawy Sholat"
+            className="w-8 h-8 rounded-xl object-cover border border-amber-400/40 flex-shrink-0"
+          />
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-white leading-none">
@@ -104,7 +106,7 @@ export const WidgetGuideModal: React.FC<WidgetGuideModalProps> = ({ isOpen, onCl
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs no-scrollbar">
           <p className="text-stone-300 leading-relaxed">
-            Aplikasi ini mendukung teknologi <strong>Progressive Web App (PWA)</strong> dan hemat baterai tanpa perlu download APK berat di Play Store.
+            <strong>elArjawy Sholat</strong> mendukung pemasangan cepat sebagai <strong>Aplikasi Web (PWA)</strong> maupun file <strong>APK Android</strong> yang ringan dan hemat baterai.
           </p>
 
           <div className="space-y-3">

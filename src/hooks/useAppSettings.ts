@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { POPULAR_CITIES, DEFAULT_CITY, CityInfo } from '../data/cities';
 import { AdzanSoundType, audioEngine } from '../utils/audioEngine';
-import { PrayerName } from '../utils/prayerEngine';
+import { PrayerName, CalculationMethodId, MadzhabId } from '../utils/prayerEngine';
 
 export type AppTheme = 'amoled' | 'dark' | 'light';
 
@@ -30,6 +30,8 @@ export interface AppSettings {
   vibrationEnabled: boolean;
   showImsak: boolean;
   showSunrise: boolean;
+  calculationMethod: CalculationMethodId;
+  madzhab: MadzhabId;
 }
 
 const SETTINGS_KEY = 'jadwal_sholat_settings_v2';
@@ -61,6 +63,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   vibrationEnabled: true,
   showImsak: true,
   showSunrise: true,
+  calculationMethod: 'egypt',
+  madzhab: 'shafii',
 };
 
 export function useAppSettings() {

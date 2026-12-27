@@ -20,6 +20,8 @@ import {
   PrayerTimesData,
   NextPrayerInfo,
   PRAYER_DISPLAY_NAMES,
+  CALCULATION_METHODS,
+  MADZHAB_OPTIONS,
 } from '../utils/prayerEngine';
 import { AppSettings, PrayerAlertConfig } from '../hooks/useAppSettings';
 import { AdzanSoundType, audioEngine } from '../utils/audioEngine';
@@ -30,6 +32,7 @@ interface PrayerListProps {
   prayers: PrayerTimesData;
   nextPrayer: NextPrayerInfo;
   settings: AppSettings;
+  timezoneLabel?: string;
   onUpdateAlert: (prayer: PrayerName, updates: Partial<PrayerAlertConfig>) => void;
   onPreviewSound: (type: AdzanSoundType, customAudioId?: string, label?: string) => void;
   isPlayingPreview: boolean;
@@ -39,6 +42,7 @@ export const PrayerList: React.FC<PrayerListProps> = ({
   prayers,
   nextPrayer,
   settings,
+  timezoneLabel = 'WIB',
   onUpdateAlert,
   onPreviewSound,
   isPlayingPreview,
@@ -155,13 +159,21 @@ export const PrayerList: React.FC<PrayerListProps> = ({
     soundType: 'adzan_default',
   };
 
+  const methodInfo = CALCULATION_METHODS[settings.calculationMethod || 'egypt'];
+  const madzhabInfo = MADZHAB_OPTIONS[settings.madzhab || 'shafii'];
+
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between px-1 mb-0.5">
-        <h2 className="text-[11px] font-bold text-emerald-300 tracking-wider uppercase flex items-center gap-1.5">
-          <RubElHizbIcon size={12} className="text-emerald-400" />
-          <span>Jadwal Waktu Sholat Lengkap</span>
-        </h2>
+      <div className="flex items-center justify-between px-1 mb-0.5 gap-2">
+        <div className="min-w-0">
+          <h2 className="text-[11px] font-bold text-emerald-300 tracking-wider uppercase flex items-center gap-1.5">
+            <RubElHizbIcon size={12} className="text-emerald-400 flex-shrink-0" />
+            <span className="truncate">Jadwal Waktu Sholat</span>
+          </h2>
+          <p className="text-[10px] text-stone-400 truncate pl-4">
+            {methodInfo.shortName} • Madzhab {madzhabInfo.shortName}
+          </p>
+        </div>
         <button
           onClick={() =>
             onPreviewSound(
@@ -254,7 +266,7 @@ export const PrayerList: React.FC<PrayerListProps> = ({
                   >
                     {time}
                   </span>
-                  <span className="text-[9px] text-stone-400 ml-1">WIB</span>
+                  <span className="text-[9px] text-stone-400 ml-1">{timezoneLabel}</span>
                 </div>
 
                 {/* Per-Prayer Audio Settings Button */}

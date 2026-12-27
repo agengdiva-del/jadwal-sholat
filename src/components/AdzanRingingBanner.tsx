@@ -26,6 +26,7 @@ interface AdzanRingingBannerProps {
   ringingPrayer: PrayerName | null;
   ringingTime: string;
   ringingAudioLabel?: string;
+  timezoneLabel?: string;
   activeReminder?: ActiveBannerAlert | null;
   onStopAdzan: () => void;
   onSnooze: () => void;
@@ -38,6 +39,7 @@ export const AdzanRingingBanner: React.FC<AdzanRingingBannerProps> = ({
   ringingPrayer,
   ringingTime,
   ringingAudioLabel,
+  timezoneLabel = 'WIB',
   activeReminder,
   onStopAdzan,
   onSnooze,
@@ -53,10 +55,12 @@ export const AdzanRingingBanner: React.FC<AdzanRingingBannerProps> = ({
       <div className="fixed top-3 left-3 right-3 z-50 max-w-md mx-auto animate-in slide-in-from-top-4 duration-300">
         <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950 via-teal-950 to-stone-900 border-2 border-emerald-400 shadow-2xl shadow-emerald-900/90 text-white">
           <div className="flex items-center gap-3">
-            {/* Animated Mosque icon */}
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-stone-950 flex items-center justify-center font-bold text-xl flex-shrink-0 animate-bounce shadow-lg shadow-emerald-500/40">
-              🕌
-            </div>
+            {/* Animated Logo icon */}
+            <img
+              src="/logo.png"
+              alt="elArjawy Sholat"
+              className="w-12 h-12 rounded-2xl object-cover border border-amber-400/50 flex-shrink-0 animate-pulse shadow-lg shadow-emerald-500/30"
+            />
 
             {/* Text Info */}
             <div className="flex-1 min-w-0">
@@ -65,7 +69,7 @@ export const AdzanRingingBanner: React.FC<AdzanRingingBannerProps> = ({
                   Waktu Sholat
                 </span>
                 <span className="text-xs text-emerald-300 font-mono font-bold">
-                  {ringingTime} WIB
+                  {ringingTime} {timezoneLabel}
                 </span>
                 {ringingAudioLabel && (
                   <span className="text-[10px] text-amber-200 bg-black/40 px-2 py-0.5 rounded-full border border-emerald-700/50 truncate max-w-[140px]">
@@ -166,7 +170,7 @@ export const AdzanRingingBanner: React.FC<AdzanRingingBannerProps> = ({
               </span>
               {activeReminder.timeStr && (
                 <span className="text-[11px] font-mono font-bold text-emerald-300">
-                  {activeReminder.timeStr} WIB
+                  {activeReminder.timeStr} {timezoneLabel}
                 </span>
               )}
             </div>
