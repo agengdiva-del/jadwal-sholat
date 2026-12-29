@@ -55,6 +55,7 @@ export const PrayerList: React.FC<PrayerListProps> = ({
     audioEngine.getDefaultOverrideId()
   );
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     audioEngine.ensureInitialized().then(() => {
@@ -138,6 +139,7 @@ export const PrayerList: React.FC<PrayerListProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploading(true);
+    setUploadError(null);
     try {
       const saved = await audioEngine.addCustomAudio(file);
       onUpdateAlert(targetPrayer, {
@@ -148,6 +150,11 @@ export const PrayerList: React.FC<PrayerListProps> = ({
       audioEngine.triggerVibration([50, 50, 100]);
     } catch (err) {
       console.warn('Upload failed:', err);
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah file audio. Pastikan format valid (MP3, WAV, M4A, OGG, MPEG).'
+      );
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -425,11 +432,18 @@ export const PrayerList: React.FC<PrayerListProps> = ({
                   </div>
                   <input
                     type="file"
-                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg"
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg,.aac,.flac,.opus,.3gp"
+                    disabled={isUploading}
                     className="hidden"
                     onChange={(e) => handleUploadForPrayer(e, editingPrayer)}
                   />
                 </label>
+
+                {uploadError && (
+                  <p className="text-[10px] text-red-200 bg-red-950/60 border border-red-500/40 rounded-xl px-2.5 py-1.5">
+                    {uploadError}
+                  </p>
+                )}
 
                 {customAudios.length > 0 && (
                   <div className="space-y-1.5 pt-1">

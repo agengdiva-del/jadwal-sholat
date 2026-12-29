@@ -15,6 +15,7 @@ import {
   getDefaultOverrideId,
   setDefaultOverrideId as persistDefaultOverrideId,
   migrateLegacyCustomAudio,
+  normalizeAudioDataUrl,
 } from './audioStorage';
 
 export const DEFAULT_ADZAN_AUDIO_PATH = '/assets/aistudio/WhatsApp_Audio_2026-10-27_at_16.01.07_7b041e01.mpeg';
@@ -30,6 +31,7 @@ export type AdzanSoundType =
 
 export interface PlaySoundOptions {
   customAudioId?: string;
+  previewVolume?: number;
   metadata?: {
     title: string;
     subtitle?: string;
@@ -44,6 +46,8 @@ class AudioEngine {
   private currentVolume: number = 0.85;
   private unlocked: boolean = false;
   private currentAudioEl: HTMLAudioElement | null = null;
+  private currentObjectUrl: string | null = null;
+  private playToken: number = 0;
   private customAudios: CustomAudioFile[] = [];
   private defaultOverrideId: string | null = null;
   private listeners: Set<() => void> = new Set();
@@ -232,7 +236,17 @@ class AudioEngine {
     } catch {}
   }
 
+  private revokeCurrentObjectUrl() {
+    if (this.currentObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.currentObjectUrl);
+      } catch {}
+      this.currentObjectUrl = null;
+    }
+  }
+
   public stopAll() {
+    this.playToken += 1;
     this.isPlaying = false;
     this.clearLockScreenMediaSession();
 
@@ -245,9 +259,12 @@ class AudioEngine {
       try {
         this.currentAudioEl.pause();
         this.currentAudioEl.currentTime = 0;
+        this.currentAudioEl.src = '';
         this.currentAudioEl = null;
       } catch {}
     }
+    this.revokeCurrentObjectUrl();
+
     for (const node of this.activeNodes) {
       try {
         if (node.stop) node.stop();
@@ -281,8 +298,17 @@ class AudioEngine {
     options?: PlaySoundOptions
   ) {
     this.stopAll();
+    const token = this.playToken;
     this.unlockAudio();
     await this.ensureInitialized();
+
+    // Abort if stopped or superseded while waiting for IndexedDB initialization
+    if (token !== this.playToken) return;
+
+    const effectiveVolume =
+      typeof options?.previewVolume === 'number'
+        ? Math.max(0, Math.min(1, options.previewVolume))
+        : this.currentVolume;
 
     this.isPlaying = true;
     if (options?.vibrate !== false) {
@@ -294,15 +320,24 @@ class AudioEngine {
     this.setLockScreenMediaSession(mediaTitle, mediaSubtitle);
 
     const handleComplete = () => {
+      if (token !== this.playToken) return;
+      this.revokeCurrentObjectUrl();
       this.clearLockScreenMediaSession();
       this.isPlaying = false;
       if (onEnded) onEnded();
     };
 
-    const ctx = this.getContext();
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(this.currentVolume, ctx.currentTime);
-    masterGain.connect(ctx.destination);
+    const createSynthDestination = (): { ctx: AudioContext; gain: GainNode } | null => {
+      try {
+        const ctx = this.getContext();
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(effectiveVolume, ctx.currentTime);
+        masterGain.connect(ctx.destination);
+        return { ctx, gain: masterGain };
+      } catch {
+        return null;
+      }
+    };
 
     switch (type) {
       case 'adzan_custom': {
@@ -312,31 +347,94 @@ class AudioEngine {
           this.customAudios[0];
 
         if (targetCustom?.dataUrl) {
-          this.playAdzanAudioFile(targetCustom.dataUrl, masterGain, handleComplete);
+          const normalized = normalizeAudioDataUrl(
+            targetCustom.dataUrl,
+            targetCustom.mimeType || 'audio/mpeg'
+          );
+          this.playAdzanAudioFile(
+            normalized,
+            effectiveVolume,
+            handleComplete,
+            token,
+            targetCustom.mimeType
+          );
         } else {
-          this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, masterGain, handleComplete);
+          this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, effectiveVolume, handleComplete, token);
         }
         break;
       }
       case 'adzan_default': {
         const defaultOverride = this.getDefaultOverrideAudio();
-        const url = defaultOverride?.dataUrl || DEFAULT_ADZAN_AUDIO_PATH;
-        this.playAdzanAudioFile(url, masterGain, handleComplete);
+        if (defaultOverride?.dataUrl) {
+          const normalized = normalizeAudioDataUrl(
+            defaultOverride.dataUrl,
+            defaultOverride.mimeType || 'audio/mpeg'
+          );
+          this.playAdzanAudioFile(
+            normalized,
+            effectiveVolume,
+            handleComplete,
+            token,
+            defaultOverride.mimeType
+          );
+        } else {
+          this.playAdzanAudioFile(DEFAULT_ADZAN_AUDIO_PATH, effectiveVolume, handleComplete, token);
+        }
         break;
       }
-      case 'bedug_takbir':
-        this.playBedugTakbir(ctx, masterGain, handleComplete);
+      case 'bedug_takbir': {
+        const synth = createSynthDestination();
+        if (synth) this.playBedugTakbir(synth.ctx, synth.gain, handleComplete);
+        else handleComplete();
         break;
-      case 'adzan_short':
-        this.playAdzanShort(ctx, masterGain, handleComplete);
+      }
+      case 'adzan_short': {
+        const synth = createSynthDestination();
+        if (synth) this.playAdzanShort(synth.ctx, synth.gain, handleComplete);
+        else handleComplete();
         break;
-      case 'soft_chime':
-        this.playSoftChime(ctx, masterGain, handleComplete);
+      }
+      case 'soft_chime': {
+        const synth = createSynthDestination();
+        if (synth) this.playSoftChime(synth.ctx, synth.gain, handleComplete);
+        else handleComplete();
         break;
+      }
       case 'adzan_melodic':
-      default:
-        this.playAdzanMelodic(ctx, masterGain, handleComplete);
+      default: {
+        const synth = createSynthDestination();
+        if (synth) this.playAdzanMelodic(synth.ctx, synth.gain, handleComplete);
+        else handleComplete();
         break;
+      }
+    }
+  }
+
+  /**
+   * Convert base64 data URL into a Blob Object URL for reliable playback on Android WebView / mobile browsers.
+   */
+  private createPlayableUrl(url: string, fallbackMime = 'audio/mpeg'): string {
+    if (!url.startsWith('data:')) return url;
+    try {
+      const commaIdx = url.indexOf(',');
+      if (commaIdx === -1) return url;
+      const meta = url.slice(5, commaIdx);
+      const mimeMatch = meta.match(/^([^;]+)/);
+      const mime =
+        mimeMatch && mimeMatch[1].startsWith('audio/') ? mimeMatch[1] : fallbackMime;
+      const b64 = url.slice(commaIdx + 1);
+      const byteString = atob(b64);
+      const bytes = new Uint8Array(byteString.length);
+      for (let i = 0; i < byteString.length; i++) {
+        bytes[i] = byteString.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const objectUrl = URL.createObjectURL(blob);
+      this.revokeCurrentObjectUrl();
+      this.currentObjectUrl = objectUrl;
+      return objectUrl;
+    } catch {
+      return url;
     }
   }
 
@@ -344,31 +442,53 @@ class AudioEngine {
    * Plays an audio file (built-in MPEG or custom uploaded DataURL)
    * Features graceful fallback to melodic procedural synthesis if offline or blocked
    */
-  private playAdzanAudioFile(url: string, destination: GainNode, onEnded?: () => void) {
+  private playAdzanAudioFile(
+    url: string,
+    volume: number,
+    onEnded: () => void,
+    token: number,
+    mimeType?: string
+  ) {
+    const fallbackToSynth = () => {
+      if (token !== this.playToken || !this.isPlaying) return;
+      this.currentAudioEl = null;
+      this.revokeCurrentObjectUrl();
+      try {
+        const ctx = this.getContext();
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(volume, ctx.currentTime);
+        masterGain.connect(ctx.destination);
+        this.playAdzanMelodic(ctx, masterGain, onEnded);
+      } catch {
+        onEnded();
+      }
+    };
+
     try {
-      const audio = new Audio(url);
+      const playableUrl = this.createPlayableUrl(url, mimeType || 'audio/mpeg');
+      const audio = new Audio(playableUrl);
       this.currentAudioEl = audio;
-      audio.volume = this.currentVolume;
+      audio.volume = volume;
       audio.preload = 'auto';
 
       let isFinished = false;
       const finishPlayback = () => {
-        if (isFinished) return;
+        if (isFinished || token !== this.playToken) return;
         isFinished = true;
         if (this.currentAudioEl === audio) {
           this.currentAudioEl = null;
         }
+        this.revokeCurrentObjectUrl();
         this.isPlaying = false;
         this.clearLockScreenMediaSession();
-        if (onEnded) onEnded();
+        onEnded();
       };
 
       audio.onended = finishPlayback;
       audio.onerror = (e) => {
         console.warn('Audio element error, falling back to melodic synth:', e);
-        if (this.isPlaying && this.currentAudioEl === audio) {
-          this.currentAudioEl = null;
-          this.playAdzanMelodic(this.getContext(), destination, onEnded);
+        if (this.isPlaying && this.currentAudioEl === audio && token === this.playToken) {
+          fallbackToSynth();
         }
       };
 
@@ -376,15 +496,14 @@ class AudioEngine {
       if (playPromise !== undefined) {
         playPromise.catch((err) => {
           console.warn('Audio play prevented by browser policy, falling back to WebAudio synth:', err);
-          if (this.isPlaying && this.currentAudioEl === audio) {
-            this.currentAudioEl = null;
-            this.playAdzanMelodic(this.getContext(), destination, onEnded);
+          if (this.isPlaying && this.currentAudioEl === audio && token === this.playToken) {
+            fallbackToSynth();
           }
         });
       }
     } catch (err) {
       console.warn('Failed to initialize Audio element, falling back to WebAudio:', err);
-      this.playAdzanMelodic(this.getContext(), destination, onEnded);
+      fallbackToSynth();
     }
   }
 

@@ -4,7 +4,6 @@ import {
   Volume2,
   Zap,
   Bell,
-  Smartphone,
   Play,
   Square,
   Check,
@@ -17,6 +16,7 @@ import {
   RotateCcw,
   Trash2,
   Music,
+  Heart,
 } from 'lucide-react';
 import { AppSettings, PrayerAlertConfig } from '../hooks/useAppSettings';
 import { AdzanSoundType, audioEngine } from '../utils/audioEngine';
@@ -30,7 +30,6 @@ import {
   MadzhabId,
 } from '../utils/prayerEngine';
 import { requestNotificationPermission } from '../utils/notificationService';
-import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -38,7 +37,6 @@ interface SettingsModalProps {
   settings: AppSettings;
   onUpdateSettings: (updates: Partial<AppSettings>) => void;
   onUpdatePrayerAlert: (prayer: PrayerName, updates: Partial<PrayerAlertConfig>) => void;
-  onOpenWidgetGuide: () => void;
   onTestAllNotifications: () => void;
   inline?: boolean;
 }
@@ -59,7 +57,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onUpdateSettings,
   onUpdatePrayerAlert,
-  onOpenWidgetGuide,
   onTestAllNotifications,
   inline = false,
 }) => {
@@ -71,6 +68,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     audioEngine.getDefaultOverrideId()
   );
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadFeedback, setUploadFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [showPerPrayerConfig, setShowPerPrayerConfig] = useState(true);
   const [notificationStatus, setNotificationStatus] = useState<string>(() => {
     if (typeof Notification !== 'undefined') {
@@ -78,8 +79,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     return 'unsupported';
   });
-
-  const { isInstallable, install } = usePWAInstall();
 
   useEffect(() => {
     audioEngine.ensureInitialized().then(() => {
@@ -110,6 +109,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         () => setPlayingTestId(null),
         {
           customAudioId,
+          previewVolume: settings.volume > 0 ? settings.volume : 0.85,
           metadata: { title: title || 'Tes Suara Adzan', subtitle: 'elArjawy Sholat' },
           vibrate: settings.vibrationEnabled,
         }
@@ -129,11 +129,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploading(true);
+    setUploadFeedback(null);
     try {
       const saved = await audioEngine.addCustomAudio(file);
       if (asDefaultOverride) {
         audioEngine.setDefaultOverride(saved.id);
-        // Keep prayers set to adzan_default so they immediately use the replaced default!
+        setDefaultOverrideId(saved.id);
+        // Apply immediately to the 5 fardhu prayers so the replaced default is active right away
         const updated = { ...settings.prayerAlerts };
         (['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as PrayerName[]).forEach((p) => {
           updated[p] = {
@@ -144,10 +146,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           };
         });
         onUpdateSettings({ prayerAlerts: updated });
+        setUploadFeedback({
+          type: 'success',
+          text: `Adzan default berhasil diganti dengan "${saved.name}" dan langsung diterapkan ke 5 waktu sholat.`,
+        });
+      } else {
+        setUploadFeedback({
+          type: 'success',
+          text: `File "${saved.name}" berhasil ditambahkan ke koleksi. Anda dapat memilihnya untuk waktu sholat tertentu atau tekan "Set Default".`,
+        });
       }
       audioEngine.triggerVibration([50, 50, 100]);
     } catch (err) {
       console.warn('Error uploading audio:', err);
+      setUploadFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengunggah file audio. Pastikan format file valid (MP3, WAV, M4A, OGG, MPEG).',
+      });
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -155,7 +173,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSetAsDefault = (audioId: string) => {
+    const target = customAudios.find((a) => a.id === audioId);
     audioEngine.setDefaultOverride(audioId);
+    setDefaultOverrideId(audioId);
     const updated = { ...settings.prayerAlerts };
     (['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as PrayerName[]).forEach((p) => {
       updated[p] = {
@@ -166,15 +186,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       };
     });
     onUpdateSettings({ prayerAlerts: updated });
+    setUploadFeedback({
+      type: 'success',
+      text: target
+        ? `"${target.name}" sekarang menjadi Adzan Default untuk 5 waktu sholat.`
+        : 'Adzan Default berhasil diperbarui.',
+    });
     audioEngine.triggerVibration([40]);
   };
 
   const handleRestoreBuiltInDefault = () => {
     audioEngine.setDefaultOverride(null);
+    setDefaultOverrideId(null);
+    setUploadFeedback({
+      type: 'success',
+      text: 'Adzan Default dikembalikan ke suara adzan bawaan aplikasi.',
+    });
     audioEngine.triggerVibration([40]);
   };
 
   const handleDeleteAudio = async (id: string) => {
+    const target = customAudios.find((a) => a.id === id);
     if (playingTestId === `lib_${id}`) {
       audioEngine.stopAll();
       setPlayingTestId(null);
@@ -188,6 +220,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     });
     onUpdateSettings({ prayerAlerts: updated });
+    if (target) {
+      setUploadFeedback({
+        type: 'success',
+        text: `File "${target.name}" dihapus dari koleksi.`,
+      });
+    }
   };
 
   const getSelectValueForPrayer = (cfg: PrayerAlertConfig): string => {
@@ -428,7 +466,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <input
                       type="file"
-                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg,.aac,.flac,.opus,.3gp"
+                      disabled={isUploading}
                       className="hidden"
                       onChange={(e) => handleUploadCustomFile(e, true)}
                     />
@@ -441,12 +480,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <input
                       type="file"
-                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.mpeg,.aac,.flac,.opus,.3gp"
+                      disabled={isUploading}
                       className="hidden"
                       onChange={(e) => handleUploadCustomFile(e, false)}
                     />
                   </label>
                 </div>
+
+                {uploadFeedback && (
+                  <div
+                    className={`rounded-xl px-2.5 py-2 text-[10px] leading-snug border ${
+                      uploadFeedback.type === 'success'
+                        ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
+                        : 'bg-red-950/60 border-red-500/50 text-red-200'
+                    }`}
+                  >
+                    {uploadFeedback.text}
+                  </div>
+                )}
+
+                {settings.muteAll && (
+                  <p className="text-[9px] text-amber-300/90">
+                    Mode bisu sedang aktif untuk jadwal otomatis, namun tombol &ldquo;Tes&rdquo; tetap dapat diputar.
+                  </p>
+                )}
 
                 {/* Uploaded Audio Library List */}
                 {customAudios.length > 0 && (
@@ -834,31 +892,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* GROUP 4: SHORTCUT & HOMESCREEN WIDGET */}
-          <div className="p-2.5 rounded-2xl bg-gradient-to-r from-emerald-950/70 to-teal-950/70 border border-emerald-800/60 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-emerald-400" />
-              <div>
-                <span className="font-bold text-white block text-xs">Pasang ke Layar Utama</span>
-                <span className="text-[10px] text-stone-400">PWA &amp; Widget Homescreen Android</span>
-              </div>
-            </div>
+          {/* GROUP 4: TENTANG elArjawy Sholat */}
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 px-1">
+              Tentang &ldquo;elArjawy Sholat&rdquo;
+            </span>
 
-            <div className="flex gap-1.5">
-              {isInstallable && (
-                <button
-                  onClick={install}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px]"
-                >
-                  Install
-                </button>
-              )}
-              <button
-                onClick={onOpenWidgetGuide}
-                className="px-2.5 py-1 rounded-lg bg-stone-800 text-emerald-300 font-bold text-[10px]"
-              >
-                Panduan
-              </button>
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-950/80 via-stone-950/90 to-teal-950/70 border border-emerald-500/35 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/logo.png"
+                  alt="elArjawy Sholat"
+                  className="w-10 h-10 rounded-xl object-cover border border-amber-400/40 shadow-sm flex-shrink-0"
+                />
+                <div>
+                  <h4 className="text-sm font-extrabold text-white leading-tight">
+                    elArjawy Sholat
+                  </h4>
+                  <p className="text-[10px] text-emerald-300/85">
+                    Jadwal Sholat • Metode Mesir • Madzhab Syafi&apos;i
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-black/35 border border-emerald-800/40 p-3 flex items-start gap-2">
+                <Heart className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <p className="text-[11px] text-stone-200 leading-relaxed">
+                  Jika aplikasi ini membawa manfaat bagi Anda, kami tidak mengharapkan imbalan apa pun. Cukup doakan kami dalam kebaikan, serta mohon hadiah bacaan surah Al-Fatihah untuk kami sekeluarga. Semoga Allah membalas dengan keberkahan untuk kita semua.
+                </p>
+              </div>
             </div>
           </div>
         </div>

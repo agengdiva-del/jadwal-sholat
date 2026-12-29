@@ -14,7 +14,7 @@ import { IstiqomahTracker } from './components/IstiqomahTracker';
 import { DailyHaditsCard } from './components/DailyHaditsCard';
 import { CitySelectorModal } from './components/CitySelectorModal';
 import { SettingsModal } from './components/SettingsModal';
-import { MiniWidgetFloating, WidgetGuideModal } from './components/MiniWidget';
+import { MiniWidgetFloating } from './components/MiniWidget';
 import { AdzanRingingBanner, ActiveBannerAlert } from './components/AdzanRingingBanner';
 import { BottomNav, ActiveTab } from './components/BottomNav';
 import { useAppSettings } from './hooks/useAppSettings';
@@ -87,7 +87,6 @@ export default function App() {
 
   // Modals & Floating Widgets
   const [isCityModalOpen, setIsCityModalOpen] = useState(false);
-  const [isWidgetGuideOpen, setIsWidgetGuideOpen] = useState(false);
   const [isMiniWidgetOpen, setIsMiniWidgetOpen] = useState(false);
 
   // Audio & Alarm & Banners
@@ -448,6 +447,7 @@ export default function App() {
         () => setIsPlayingPreview(false),
         {
           customAudioId,
+          previewVolume: settings.volume > 0 ? settings.volume : 0.85,
           metadata: { title: label || 'Pratinjau Suara Adzan', subtitle: 'elArjawy Sholat' },
           vibrate: settings.vibrationEnabled,
         }
@@ -826,7 +826,6 @@ export default function App() {
               settings={settings}
               onUpdateSettings={updateSettings}
               onUpdatePrayerAlert={setPrayerAlert}
-              onOpenWidgetGuide={() => setIsWidgetGuideOpen(true)}
               onTestAllNotifications={handleTestAllNotifications}
             />
           </div>
@@ -857,11 +856,6 @@ export default function App() {
         onUseGPS={handleUseGPS}
         isLocatingGPS={isLocatingGPS}
         gpsActive={gpsActive}
-      />
-
-      <WidgetGuideModal
-        isOpen={isWidgetGuideOpen}
-        onClose={() => setIsWidgetGuideOpen(false)}
       />
 
       {/* Bottom Thumb Navigation */}

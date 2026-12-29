@@ -71,12 +71,50 @@ export async function saveCustomAudioRecord(record: CustomAudioFile): Promise<Cu
   });
 }
 
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  mpeg: 'audio/mpeg',
+  mpg: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  m4a: 'audio/mp4',
+  mp4: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  webm: 'audio/webm',
+  '3gp': 'audio/3gpp',
+};
+
+const MAX_AUDIO_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
+
+export function resolveAudioMimeType(fileName: string, rawType?: string): string {
+  const cleaned = (rawType || '').trim().toLowerCase();
+  if (cleaned && cleaned.startsWith('audio/')) {
+    return cleaned;
+  }
+  const ext = fileName.split('.').pop()?.toLowerCase() || '';
+  return EXTENSION_MIME_MAP[ext] || 'audio/mpeg';
+}
+
+export function normalizeAudioDataUrl(dataUrl: string, mimeType: string): string {
+  if (!dataUrl.startsWith('data:')) return dataUrl;
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl;
+  const meta = dataUrl.slice(0, commaIdx);
+  if (meta.includes('data:audio/')) return dataUrl;
+  const payload = dataUrl.slice(commaIdx + 1);
+  return `data:${mimeType};base64,${payload}`;
+}
+
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        resolve(reader.result);
+        const mimeType = resolveAudioMimeType(file.name, file.type);
+        resolve(normalizeAudioDataUrl(reader.result, mimeType));
       } else {
         reject(new Error('Format file audio tidak valid.'));
       }
@@ -87,16 +125,31 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export async function createCustomAudioFromFile(file: File): Promise<CustomAudioFile> {
+  if (file.size === 0) {
+    throw new Error('File audio kosong dan tidak dapat diputar.');
+  }
+  if (file.size > MAX_AUDIO_SIZE_BYTES) {
+    throw new Error('Ukuran file terlalu besar (maksimal 20 MB).');
+  }
+  const mimeType = resolveAudioMimeType(file.name, file.type);
   const dataUrl = await readFileAsDataUrl(file);
   const record: CustomAudioFile = {
     id: `audio_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: file.name,
-    mimeType: file.type || 'audio/mpeg',
+    mimeType,
     size: file.size,
     dataUrl,
     createdAt: Date.now(),
   };
-  return await saveCustomAudioRecord(record);
+  try {
+    return await saveCustomAudioRecord(record);
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'QuotaExceededError') {
+      throw new Error('Penyimpanan perangkat penuh. Hapus sebagian audio lama lalu coba lagi.');
+    }
+    throw new Error('Gagal menyimpan file audio ke penyimpanan perangkat.');
+  }
 }
 
 export async function deleteCustomAudioRecord(id: string): Promise<void> {
